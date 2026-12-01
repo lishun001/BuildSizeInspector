@@ -124,8 +124,20 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
     });
   const bundleRegion = apkRegion("首包 Bundle");
   await expect(bundleRegion).toContainText("两包均无条目");
+  const otherRegion = apkRegion("其他条目");
+  await expect(
+    otherRegion.getByText("kotlin/kotlin.kotlin_builtins", { exact: true }),
+  ).toBeVisible();
+  await otherRegion.getByRole("button", { name: "查看路径" }).click();
+  await expect(
+    page.getByRole("region", { name: "其他条目路径明细" }).getByRole("cell", {
+      name: "kotlin/kotlin.kotlin_builtins",
+      exact: true,
+    }),
+  ).toBeVisible();
   const overheadRegion = apkRegion("APK 容器开销");
-  await expect(overheadRegion).toContainText("签名块");
+  await expect(overheadRegion).toContainText("中央目录前的 APK 签名块");
+  await expect(overheadRegion).toContainText("包尾的中央目录和结束记录");
   await expect(overheadRegion).toContainText("无独立 ZIP 路径");
   const assetsRegion = apkRegion("其他 assets");
   await assetsRegion.getByRole("button", { name: "查看路径" }).click();

@@ -52,6 +52,7 @@ def test_real_browser_flows(pipeline: Harness):
         {
             path: b"a" * 100,
             "classes.dex": b"dex",
+            "kotlin/kotlin.kotlin_builtins": b"kotlin",
             "lib/arm64-v8a/native.so": b"native",
             **{f"assets/page-{index:02}.bin": b"x" for index in range(30)},
         },

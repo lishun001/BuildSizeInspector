@@ -868,7 +868,8 @@ const apkRegions = [
     key: "apk_overhead",
     label: "APK 容器开销",
     paths: [],
-    detail: "ZIP 文件头、中央目录、对齐填充、APK 签名块等结构",
+    detail:
+      "各条目数据前的 ZIP 本地文件头和对齐填充、中央目录前的 APK 签名块（若存在），以及包尾的中央目录和结束记录",
   },
 ];
 
@@ -949,6 +950,11 @@ function GrowthSources({
 }) {
   const [expanded, setExpanded] = useState<string>();
   const totals = new Map(categories.map((row) => [row.category, row]));
+  const otherPaths = useData<Page<Change>>(
+    totals.has("other")
+      ? `/comparisons/${comparisonId}/changes?category=other&include_unchanged=true&sort=absolute_delta&limit=3`
+      : null,
+  );
   const rows = apkRegions.map((region) => ({
     ...region,
     totals: totals.get(region.key),
@@ -987,7 +993,7 @@ function GrowthSources({
           { title: "APK 区域", dataIndex: "label", rowScope: "row" },
           {
             title: "路径范围",
-            render: (_, { paths, detail }) => (
+            render: (_, { key, paths, detail, totals }) => (
               <>
                 {paths.length > 0 && (
                   <div className="region-path-patterns">
@@ -997,6 +1003,26 @@ function GrowthSources({
                   </div>
                 )}
                 {detail && <div className="muted">{detail}</div>}
+                {key === "other" &&
+                  totals &&
+                  (otherPaths.loading ? (
+                    <div className="muted">正在读取实际路径</div>
+                  ) : otherPaths.error ? (
+                    <div className="muted">
+                      路径预览读取失败，可点击「查看路径」重试
+                    </div>
+                  ) : otherPaths.data?.items.length ? (
+                    <ul
+                      className="region-path-preview"
+                      aria-label="其他条目路径预览"
+                    >
+                      {otherPaths.data.items.map(({ path }) => (
+                        <li key={path}>
+                          <code>{path}</code>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null)}
               </>
             ),
           },
