@@ -31,6 +31,7 @@ import {
   ErrorBox,
   Json,
   Loading,
+  Metric,
   Pager,
   Status,
   useData,
@@ -51,29 +52,31 @@ import type {
 } from "./types";
 
 type ConfigChange = NonNullable<Comparison["result"]>["config_changes"][number];
+function Brand() {
+  return (
+    <>
+      <span className="brand-mark" aria-hidden="true" />
+      <span>
+        BuildSize <small>Inspector</small>
+      </span>
+    </>
+  );
+}
+
 function Login({ done }: { done: (name: string) => void }) {
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
   return (
     <main className="login">
       <section className="login-intro">
-        <span className="eyebrow">UNITY · BUILD INTELLIGENCE</span>
-        <h1>
-          每一次增长，
-          <br />
-          都有据可查。
-        </h1>
-        <p>
-          从 APK 物理字节到 Unity 资源，
-          <br />
-          看清版本之间真正发生的变化。
-        </p>
+        <div className="brand">
+          <Brand />
+        </div>
+        <h1>Unity APK 包体分析</h1>
+        <p>从 APK 物理字节到 Unity 资源，看清版本之间真正发生的变化。</p>
         <div className="formula">APK = ZIP 压缩条目 + 容器开销</div>
       </section>
       <Card className="login-card">
-        <div className="brand">
-          ▦ BuildSize <small>INSPECTOR</small>
-        </div>
         <h2>登录工作台</h2>
         <p className="muted">使用管理员分配的账号访问已授权项目。</p>
         {error && <ErrorBox error={error} />}
@@ -121,7 +124,6 @@ function Login({ done }: { done: (name: string) => void }) {
             登录
           </Button>
         </Form>
-        <p className="muted">项目授权 · 证据追溯 · 原始产物保护</p>
       </Card>
     </main>
   );
@@ -133,27 +135,26 @@ function Projects() {
   return (
     <>
       <div className="page-head">
-        <div>
-          <span className="eyebrow">WORKSPACE</span>
-          <h1>选择项目</h1>
-          <p>查看构建变化，回到证据本身。</p>
-        </div>
+        <h1>选择项目</h1>
       </div>
       {!data.data?.items.length ? (
         <Blank text="尚未获授任何项目，请联系管理员分配权限。" />
       ) : (
-        <div className="project-grid">
+        <ul className="project-list">
           {data.data.items.map((p) => (
-            <Link key={p.key} to={`/projects/${p.key}`}>
-              <Card hoverable>
-                <span className="project-icon">▦</span>
-                <h2>{p.name}</h2>
-                <p className="muted">{p.key}</p>
-                <span>打开构建工作台 →</span>
-              </Card>
-            </Link>
+            <li key={p.key}>
+              <Link className="project-link" to={`/projects/${p.key}`}>
+                <div>
+                  <h2>{p.name}</h2>
+                  <p className="muted">{p.key}</p>
+                </div>
+                <span className="project-open">
+                  打开构建工作台 <span aria-hidden="true">→</span>
+                </span>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </>
   );
@@ -201,7 +202,6 @@ function ProjectPage() {
     <>
       <div className="page-head">
         <div>
-          <span className="eyebrow">PROJECT OVERVIEW</span>
           <h1>{project.data?.name}</h1>
           <p>
             <Status value={project.data?.environment || "unknown"} /> APK
@@ -212,129 +212,139 @@ function ProjectPage() {
           <Button>规则与审计</Button>
         </Link>
       </div>
-      <div className="stats">
-        <Card>
-          <span className="muted">当前页最近构建 · APK 实测</span>
-          <h2>
-            <Bytes value={latest?.apk_file_bytes} />
-          </h2>
-          <span>{latest ? `构建 #${latest.build_number}` : "没有构建"}</span>
-          {latest && <Status value={latest.analysis_state} />}
+      <dl className="stats">
+        <Metric
+          label="当前页最近构建 · APK 实测"
+          description={
+            latest ? (
+              <>
+                <span>构建 #{latest.build_number}</span>
+                <Status value={latest.analysis_state} />
+              </>
+            ) : (
+              "没有构建"
+            )
+          }
+        >
+          <Bytes value={latest?.apk_file_bytes} />
+        </Metric>
+        <Metric
+          label="相对冻结基线 · APK 净增量"
+          description="无基线显示未知，已分析空差异为 0"
+          emphasized
+        >
+          <Bytes value={latest?.delta_apk_bytes} delta />
+        </Metric>
+        <Metric label="原因与告警" description="findings 可能重叠，不参与求和">
+          {latest?.finding_count == null ? "—" : `${latest.finding_count} 项`}
+        </Metric>
+      </dl>
+      <div className="project-workspace">
+        <Card
+          className="trend-panel"
+          title="同配置组趋势"
+          extra={
+            <Select
+              aria-label="趋势配置组"
+              placeholder="最近可比构建"
+              className="trend-select"
+              value={params.get("group") || undefined}
+              onChange={(v) => change({ group: v || "" })}
+              allowClear
+              options={rows
+                .filter((r) => r.compatibility_key)
+                .map((r) => ({
+                  value: r.build_id,
+                  label: `构建 #${r.build_number} · ${r.variant}`,
+                }))}
+            />
+          }
+        >
+          {trend.loading ? (
+            <Loading />
+          ) : trend.error ? (
+            <ErrorBox error={trend.error} />
+          ) : trend.data?.items.length ? (
+            <Chart
+              label="同兼容组 APK 实测大小"
+              kind="line"
+              labels={trend.data.items.map((r) => `#${r.build_number}`)}
+              values={trend.data.items.map((r) => r.apk_file_bytes)}
+            />
+          ) : (
+            <Blank text="尚无硬兼容字段完整的成功分析，无法绘制同组趋势。" />
+          )}
+          <p className="muted">
+            不同 ABI、Development、backend 与分支不连线；未分析点保留空值。
+          </p>
         </Card>
-        <Card>
-          <span className="muted">相对冻结基线 · APK 净增量</span>
-          <h2>
-            <Bytes value={latest?.delta_apk_bytes} delta />
-          </h2>
-          <span>无基线显示未知，已分析空差异为 0</span>
-        </Card>
-        <Card>
-          <span className="muted">原因与告警</span>
-          <h2>
-            {latest?.finding_count == null ? "—" : `${latest.finding_count} 项`}
-          </h2>
-          <span>findings 可能重叠，不参与求和</span>
+        <Card title="版本比较">
+          <div className="compare-form">
+            <label htmlFor="compare-base">基线构建</label>
+            <Select
+              id="compare-base"
+              aria-label="基线构建"
+              placeholder="选择基线"
+              value={params.get("base") || undefined}
+              onChange={(v) => change({ base: v })}
+              options={rows
+                .filter((r) => r.analysis_revision)
+                .map((r) => ({
+                  value: r.build_id,
+                  label: `#${r.build_number} · ${r.variant}`,
+                }))}
+            />
+            <label htmlFor="compare-target">目标构建</label>
+            <Select
+              id="compare-target"
+              aria-label="目标构建"
+              placeholder="选择目标"
+              value={params.get("target") || undefined}
+              onChange={(v) => change({ target: v })}
+              options={rows
+                .filter((r) => r.analysis_revision)
+                .map((r) => ({
+                  value: r.build_id,
+                  label: `#${r.build_number} · ${r.variant}`,
+                }))}
+            />
+            <Button
+              type="primary"
+              loading={busy}
+              disabled={
+                !params.get("base") ||
+                !params.get("target") ||
+                params.get("base") === params.get("target")
+              }
+              onClick={async () => {
+                setBusy(true);
+                setError(undefined);
+                try {
+                  const c = await api<{ comparison_id: string }>(
+                    "/comparisons",
+                    {
+                      method: "POST",
+                      body: {
+                        base_build_id: params.get("base"),
+                        target_build_id: params.get("target"),
+                      },
+                      headers: { "Idempotency-Key": crypto.randomUUID() },
+                    },
+                  );
+                  navigate(`/comparisons/${c.comparison_id}`);
+                } catch (e) {
+                  setError(e as Error);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              创建比较
+            </Button>
+          </div>
+          {error && <ErrorBox error={error} />}
         </Card>
       </div>
-      <Card
-        title="同配置组趋势"
-        extra={
-          <Select
-            aria-label="趋势配置组"
-            placeholder="最近可比构建"
-            style={{ minWidth: 210 }}
-            value={params.get("group") || undefined}
-            onChange={(v) => change({ group: v || "" })}
-            allowClear
-            options={rows
-              .filter((r) => r.compatibility_key)
-              .map((r) => ({
-                value: r.build_id,
-                label: `构建 #${r.build_number} · ${r.variant}`,
-              }))}
-          />
-        }
-      >
-        {trend.loading ? (
-          <Loading />
-        ) : trend.error ? (
-          <ErrorBox error={trend.error} />
-        ) : trend.data?.items.length ? (
-          <Chart
-            label="同兼容组 APK 实测大小"
-            kind="line"
-            labels={trend.data.items.map((r) => `#${r.build_number}`)}
-            values={trend.data.items.map((r) => r.apk_file_bytes)}
-          />
-        ) : (
-          <Blank text="尚无硬兼容字段完整的成功分析，无法绘制同组趋势。" />
-        )}
-        <p className="muted">
-          不同 ABI、Development、backend 与分支不连线；未分析点保留空值。
-        </p>
-      </Card>
-      <Card title="版本比较">
-        <Space wrap>
-          <Select
-            aria-label="基线构建"
-            placeholder="选择基线"
-            value={params.get("base") || undefined}
-            style={{ width: 230 }}
-            onChange={(v) => change({ base: v })}
-            options={rows
-              .filter((r) => r.analysis_revision)
-              .map((r) => ({
-                value: r.build_id,
-                label: `#${r.build_number} · ${r.variant}`,
-              }))}
-          />
-          <span>→</span>
-          <Select
-            aria-label="目标构建"
-            placeholder="选择目标"
-            value={params.get("target") || undefined}
-            style={{ width: 230 }}
-            onChange={(v) => change({ target: v })}
-            options={rows
-              .filter((r) => r.analysis_revision)
-              .map((r) => ({
-                value: r.build_id,
-                label: `#${r.build_number} · ${r.variant}`,
-              }))}
-          />
-          <Button
-            type="primary"
-            loading={busy}
-            disabled={
-              !params.get("base") ||
-              !params.get("target") ||
-              params.get("base") === params.get("target")
-            }
-            onClick={async () => {
-              setBusy(true);
-              setError(undefined);
-              try {
-                const c = await api<{ comparison_id: string }>("/comparisons", {
-                  method: "POST",
-                  body: {
-                    base_build_id: params.get("base"),
-                    target_build_id: params.get("target"),
-                  },
-                  headers: { "Idempotency-Key": crypto.randomUUID() },
-                });
-                navigate(`/comparisons/${c.comparison_id}`);
-              } catch (e) {
-                setError(e as Error);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            创建比较
-          </Button>
-        </Space>
-        {error && <ErrorBox error={error} />}
-      </Card>
       <Card title="最近构建">
         <Table
           rowKey="build_id"
@@ -427,7 +437,6 @@ function BuildPage() {
     <>
       <div className="page-head">
         <div>
-          <span className="eyebrow">BUILD DETAILS</span>
           <h1>构建 #{b.metadata?.ci.build_number || b.build_id.slice(0, 8)}</h1>
           <p>
             {b.metadata && (
@@ -439,7 +448,7 @@ function BuildPage() {
             <Status value={b.analysis_state} />
           </p>
         </div>
-        <Space>
+        <Space wrap className="page-actions">
           <Button onClick={() => setRefresh((r) => r + 1)}>刷新状态</Button>
           <Button
             disabled={project.data?.role !== "admin"}
@@ -533,17 +542,17 @@ function BuildPage() {
             label: "概览",
             children: (
               <>
-                <div className="stats">
-                  <Card title="APK 实测">
+                <dl className="stats">
+                  <Metric label="APK 实测" emphasized>
                     <Bytes value={b.result?.apk.apk_file_bytes} />
-                  </Card>
-                  <Card title="ZIP 条目压缩合计">
+                  </Metric>
+                  <Metric label="ZIP 条目压缩合计">
                     <Bytes value={b.result?.apk.zip_payload_bytes} />
-                  </Card>
-                  <Card title="容器额外开销">
+                  </Metric>
+                  <Metric label="容器额外开销">
                     <Bytes value={b.result?.apk.apk_overhead_bytes} />
-                  </Card>
-                </div>
+                  </Metric>
+                </dl>
                 <Card title="构建来源">
                   <Descriptions
                     column={{ xs: 1, md: 2 }}
@@ -646,22 +655,24 @@ function BuildPage() {
             label: "APK 文件",
             children: (
               <Card>
-                <Input.Search
-                  key={q}
-                  aria-label="APK 路径搜索"
-                  placeholder="按完整或部分路径搜索"
-                  defaultValue={q}
-                  onSearch={(v) => change({ q: v, offset: "0" })}
-                />
-                <Select
-                  aria-label="文件排序"
-                  value={params.get("sort") || "compressed_bytes"}
-                  onChange={(v) => change({ sort: v, offset: "0" })}
-                  options={[
-                    { value: "compressed_bytes", label: "压缩大小降序" },
-                    { value: "path", label: "路径升序" },
-                  ]}
-                />
+                <Space wrap className="table-tools">
+                  <Input.Search
+                    key={q}
+                    aria-label="APK 路径搜索"
+                    placeholder="按完整或部分路径搜索"
+                    defaultValue={q}
+                    onSearch={(v) => change({ q: v, offset: "0" })}
+                  />
+                  <Select
+                    aria-label="文件排序"
+                    value={params.get("sort") || "compressed_bytes"}
+                    onChange={(v) => change({ sort: v, offset: "0" })}
+                    options={[
+                      { value: "compressed_bytes", label: "压缩大小降序" },
+                      { value: "path", label: "路径升序" },
+                    ]}
+                  />
+                </Space>
                 {files.loading ? (
                   <Loading />
                 ) : files.error ? (
@@ -703,14 +714,16 @@ function BuildPage() {
                   type="info"
                   title="Unity packed bytes：独立序列化指标，不能与 APK 压缩增量相加。"
                 />
-                <Input.Search
-                  key={q}
-                  aria-label="Unity 资源搜索"
-                  placeholder="资源路径"
-                  defaultValue={q}
-                  onSearch={(v) => change({ q: v, offset: "0" })}
-                />
-                {assets.data?.state && <Status value={assets.data.state} />}{" "}
+                <Space wrap className="table-tools">
+                  <Input.Search
+                    key={q}
+                    aria-label="Unity 资源搜索"
+                    placeholder="资源路径"
+                    defaultValue={q}
+                    onSearch={(v) => change({ q: v, offset: "0" })}
+                  />
+                  {assets.data?.state && <Status value={assets.data.state} />}
+                </Space>
                 {assets.loading ? (
                   <Loading />
                 ) : assets.error ? (
@@ -964,7 +977,7 @@ function GrowthSources({
     ...categories.map((r) => Math.abs(r.delta_bytes)),
   );
   return (
-    <Card title="APK 区域与增长明细">
+    <Card className="growth-panel" title="APK 区域与增长明细">
       <p className="muted">
         每个 ZIP 条目只计入一个区域。各区域净变化加上容器开销等于 APK
         净增量。增减条共用刻度，左减右增。展开可查看完整路径，按变化绝对值从大到小排列。
@@ -972,7 +985,7 @@ function GrowthSources({
       <Table
         rowKey="key"
         pagination={false}
-        scroll={{ x: 780 }}
+        scroll={{ x: 800 }}
         dataSource={rows}
         expandable={{
           showExpandColumn: false,
@@ -990,7 +1003,70 @@ function GrowthSources({
             ),
         }}
         columns={[
-          { title: "APK 区域", dataIndex: "label", rowScope: "row" },
+          {
+            title: "APK 区域",
+            dataIndex: "label",
+            rowScope: "row",
+            width: 114,
+          },
+          {
+            title: "净变化",
+            align: "right",
+            width: 118,
+            className: "region-delta",
+            render: (_, row) => {
+              const delta = row.totals?.delta_bytes;
+              return (
+                <>
+                  <Bytes value={delta} delta />
+                  {delta != null && (
+                    <div className="region-delta-track" aria-hidden="true">
+                      {delta !== 0 && (
+                        <span
+                          className={delta < 0 ? "shrink" : "grow"}
+                          style={{
+                            width: `${(Math.abs(delta) / maxDelta) * 50}%`,
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            },
+          },
+          {
+            title: "实际路径",
+            width: 102,
+            render: (_, { key, totals }) =>
+              key === "apk_overhead" ? (
+                <span className="muted">无独立 ZIP 路径</span>
+              ) : totals ? (
+                <Button
+                  size="small"
+                  aria-expanded={key === expanded}
+                  onClick={() =>
+                    setExpanded(key === expanded ? undefined : key)
+                  }
+                >
+                  {key === expanded ? "收起路径" : "查看路径"}
+                </Button>
+              ) : (
+                <span className="muted">两包均无条目</span>
+              ),
+          },
+          {
+            title: "基线大小",
+            align: "right",
+            width: 112,
+            render: (_, row) => <Bytes value={row.totals?.old_bytes} />,
+          },
+          {
+            title: "目标大小",
+            align: "right",
+            width: 112,
+            render: (_, row) => <Bytes value={row.totals?.new_bytes} />,
+          },
           {
             title: "路径范围",
             render: (_, { key, paths, detail, totals }) => (
@@ -1025,59 +1101,6 @@ function GrowthSources({
                   ) : null)}
               </>
             ),
-          },
-          {
-            title: "基线大小",
-            align: "right",
-            render: (_, row) => <Bytes value={row.totals?.old_bytes} />,
-          },
-          {
-            title: "目标大小",
-            align: "right",
-            render: (_, row) => <Bytes value={row.totals?.new_bytes} />,
-          },
-          {
-            title: "净变化",
-            align: "right",
-            render: (_, row) => {
-              const delta = row.totals?.delta_bytes;
-              return (
-                <>
-                  <Bytes value={delta} delta />
-                  {delta != null && (
-                    <div className="region-delta-track" aria-hidden="true">
-                      {delta !== 0 && (
-                        <span
-                          className={delta < 0 ? "shrink" : "grow"}
-                          style={{
-                            width: `${(Math.abs(delta) / maxDelta) * 50}%`,
-                          }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </>
-              );
-            },
-          },
-          {
-            title: "实际路径",
-            render: (_, { key, totals }) =>
-              key === "apk_overhead" ? (
-                <span className="muted">无独立 ZIP 路径</span>
-              ) : totals ? (
-                <Button
-                  size="small"
-                  aria-expanded={key === expanded}
-                  onClick={() =>
-                    setExpanded(key === expanded ? undefined : key)
-                  }
-                >
-                  {key === expanded ? "收起路径" : "查看路径"}
-                </Button>
-              ) : (
-                <span className="muted">两包均无条目</span>
-              ),
           },
         ]}
       />
@@ -1136,20 +1159,28 @@ function ComparisonPage() {
   const header = (
     <div className="page-head">
       <div className="comparison-heading">
-        <span className="eyebrow">VERSION COMPARISON</span>
         <h1>看清这次变化</h1>
-        <p>
-          <strong>基线构建</strong>{" "}
-          {c.base_build_id ? (
-            <ComparisonBuildLink id={c.base_build_id} build={baseline.data} />
-          ) : (
-            "无基线"
-          )}
-        </p>
-        <p>
-          <strong>目标构建</strong>{" "}
-          <ComparisonBuildLink id={c.target_build_id} build={target.data} />
-        </p>
+        <div className="comparison-builds">
+          <p>
+            <strong>基线构建</strong>
+            <span>
+              {c.base_build_id ? (
+                <ComparisonBuildLink
+                  id={c.base_build_id}
+                  build={baseline.data}
+                />
+              ) : (
+                "无基线"
+              )}
+            </span>
+          </p>
+          <p>
+            <strong>目标构建</strong>
+            <span>
+              <ComparisonBuildLink id={c.target_build_id} build={target.data} />
+            </span>
+          </p>
+        </div>
       </div>
       <Space>
         <Status value={c.status} />
@@ -1184,27 +1215,34 @@ function ComparisonPage() {
           title="跨兼容组比较：差异可查看，自动增长门禁跳过。"
         />
       )}
-      <div className="stats">
-        <Card title="基线 APK 实测">
+      <dl className="stats">
+        <Metric label="基线 APK 实测">
           <Bytes value={result.old_apk_bytes} />
-        </Card>
-        <Card title="目标 APK 实测">
+        </Metric>
+        <Metric label="目标 APK 实测">
           <Bytes value={result.new_apk_bytes} />
-        </Card>
-        <Card title="APK 净增量">
-          <h2>
-            <Bytes value={result.delta_apk_bytes} delta />
-          </h2>
-          <span>
-            {result.growth_percent == null
-              ? "增幅未知"
-              : `${result.growth_percent.toFixed(2)}%`}{" "}
-            · <Status value={result.quality_gate} />
-          </span>
-        </Card>
-      </div>
-      <Card>
+        </Metric>
+        <Metric
+          label="APK 净增量"
+          emphasized
+          description={
+            <>
+              <span>
+                {result.growth_percent == null
+                  ? "增幅未知"
+                  : `${result.growth_percent.toFixed(2)}%`}
+              </span>
+              <Status value={result.quality_gate} />
+            </>
+          }
+        >
+          <Bytes value={result.delta_apk_bytes} delta />
+        </Metric>
+      </dl>
+      <Card className="comparison-context">
         <Descriptions
+          size="small"
+          column={{ xs: 1, sm: 2, lg: 3 }}
           items={[
             {
               key: "reason",
@@ -1256,7 +1294,7 @@ function ComparisonPage() {
             label: "文件差异",
             children: (
               <Card>
-                <Space wrap>
+                <Space wrap className="table-tools">
                   <Input.Search
                     aria-label="差异路径搜索"
                     defaultValue={q}
@@ -1455,7 +1493,7 @@ function ComparisonPage() {
                   type="info"
                   title="这些发现可能重叠，不可求和。人工确认不会把相关性升级为确定因果。"
                 />
-                <Space wrap>
+                <Space wrap className="table-tools">
                   <Input.Search
                     aria-label="证据对象搜索"
                     defaultValue={q}
@@ -1495,7 +1533,7 @@ function ComparisonPage() {
                   <ErrorBox error={findings.error} />
                 ) : (
                   findings.data?.items.map((item) => (
-                    <Card key={item.id} className="finding">
+                    <article key={item.id} className="finding">
                       <Space wrap>
                         <Status value={item.finding.confidence} />
                         <Status value={item.finding.review_state} />
@@ -1515,7 +1553,7 @@ function ComparisonPage() {
                       <Button onClick={() => setSelected(item.id)}>
                         查看证据
                       </Button>
-                    </Card>
+                    </article>
                   ))
                 )}
                 {findings.data && !findings.data.items.length && (
@@ -1646,7 +1684,6 @@ function SettingsPage() {
     <>
       <div className="page-head">
         <div>
-          <span className="eyebrow">PROJECT SETTINGS</span>
           <h1>规则与审计</h1>
           <p>
             <Link to={`/projects/${key}`}>{project.data?.name}</Link> · 配置版本{" "}
@@ -1686,6 +1723,7 @@ function SettingsPage() {
       <Card title="advisory 阈值与基线">
         <Form
           key={r.version}
+          className="rules-form"
           layout="vertical"
           disabled={project.data?.role !== "admin"}
           initialValues={{
@@ -1727,32 +1765,34 @@ function SettingsPage() {
               style={{ width: "100%" }}
             />
           </Form.Item>
-          <Form.Item
-            name="growth_bytes"
-            label="净增长阈值（整数 bytes，5 MiB = 5242880）"
-            rules={[{ required: true }]}
-          >
-            <InputNumber
-              aria-label="净增长阈值"
-              min={0}
-              max={Number.MAX_SAFE_INTEGER}
-              precision={0}
-              style={{ width: "100%" }}
-            />
-          </Form.Item>
-          <Form.Item
-            name="growth_percent"
-            label="增幅阈值（%，与字节阈值同时满足）"
-            rules={[{ required: true }]}
-          >
-            <InputNumber
-              aria-label="增幅阈值"
-              min={0}
-              max={10000}
-              precision={2}
-              style={{ width: "100%" }}
-            />
-          </Form.Item>
+          <div className="rules-thresholds">
+            <Form.Item
+              name="growth_bytes"
+              label="净增长阈值（整数 bytes，5 MiB = 5242880）"
+              rules={[{ required: true }]}
+            >
+              <InputNumber
+                aria-label="净增长阈值"
+                min={0}
+                max={Number.MAX_SAFE_INTEGER}
+                precision={0}
+                style={{ width: "100%" }}
+              />
+            </Form.Item>
+            <Form.Item
+              name="growth_percent"
+              label="增幅阈值（%，与字节阈值同时满足）"
+              rules={[{ required: true }]}
+            >
+              <InputNumber
+                aria-label="增幅阈值"
+                min={0}
+                max={10000}
+                precision={2}
+                style={{ width: "100%" }}
+              />
+            </Form.Item>
+          </div>
           <Form.Item
             name="fixed_baseline_id"
             label="固定基线 Build ID（留空自动选择）"
@@ -1834,28 +1874,23 @@ export default function App() {
     );
   return (
     <div className="shell">
-      <aside>
+      <aside className="sidebar">
         <Link className="brand" to="/projects">
-          ▦ BuildSize<small>INSPECTOR</small>
+          <Brand />
         </Link>
-        <p className="sidebar-label">工作台</p>
-        <Link className="nav-link" to="/projects">
-          ▦ 项目与构建
-        </Link>
-        <div className="sidebar-note">
-          让每一份增长，
-          <br />
-          都回到原始证据。<p>APK / UNITY / GIT</p>
-        </div>
+        <nav aria-label="主导航">
+          <Link className="nav-link" to="/projects">
+            项目与构建
+          </Link>
+        </nav>
       </aside>
       <section className="body">
-        <header>
-          <span>
-            构建体积分析平台 <span className="header-separator">/</span>{" "}
-            BuildSize Inspector
-          </span>
-          <Space>
-            <span>{user}</span>
+        <header className="app-topbar">
+          <span className="app-title">构建体积分析平台</span>
+          <Space className="account">
+            <span className="account-name" title={user}>
+              {user}
+            </span>
             <Button
               onClick={async () => {
                 try {
@@ -1881,7 +1916,6 @@ export default function App() {
             <Route path="/comparisons/:id" element={<ComparisonPage />} />
             <Route path="*" element={<Navigate to="/projects" replace />} />
           </Routes>
-          <footer>整数 bytes 存储 · MiB 展示 · 所有结论保留证据边界</footer>
         </main>
       </section>
     </div>

@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Empty, Space, Spin, Tag, Typography } from "antd";
+import type { ReactNode } from "react";
+import {
+  Alert,
+  Button,
+  Empty,
+  Skeleton,
+  Space,
+  Tag,
+  theme,
+  Typography,
+} from "antd";
 import * as echarts from "echarts/core";
 import { BarChart, LineChart } from "echarts/charts";
 import {
@@ -75,15 +85,39 @@ export function ErrorBox({
 }
 export function Loading() {
   return (
-    <div className="loading">
-      <Spin tip="读取真实分析数据" size="large">
-        <div style={{ height: 80 }} />
-      </Spin>
+    <div className="loading" role="status">
+      <span className="muted">正在读取分析数据</span>
+      <div aria-hidden="true">
+        <Skeleton
+          active
+          title={false}
+          paragraph={{ rows: 2, width: ["70%", "44%"] }}
+        />
+      </div>
     </div>
   );
 }
 export function Blank({ text }: { text: string }) {
-  return <Empty description={text} />;
+  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={text} />;
+}
+export function Metric({
+  label,
+  children,
+  description,
+  emphasized = false,
+}: {
+  label: string;
+  children: ReactNode;
+  description?: ReactNode;
+  emphasized?: boolean;
+}) {
+  return (
+    <div className={emphasized ? "metric metric-emphasis" : "metric"}>
+      <dt>{label}</dt>
+      <dd className="metric-value">{children}</dd>
+      {description && <dd className="metric-note">{description}</dd>}
+    </div>
+  );
 }
 export function Bytes({
   value,
@@ -97,7 +131,13 @@ export function Bytes({
   const label = `${delta && value > 0 ? "+" : ""}${(value / 1048576).toFixed(2)} MiB`;
   return (
     <Typography.Text
-      className="number"
+      className={
+        delta && value !== 0
+          ? value > 0
+            ? "number number-increase"
+            : "number number-decrease"
+          : "number"
+      }
       copyable={{ text: String(value) }}
       title={`${value} bytes`}
     >
@@ -135,17 +175,24 @@ export const stateText: Record<string, string> = {
   SKIPPED: "门禁跳过",
   mismatched_range: "Git 范围不匹配",
 };
+const statusTone: Record<string, string> = {
+  FAILED: "error",
+  failed: "error",
+  WARN: "warning",
+  PARTIAL: "warning",
+  partial: "warning",
+  QUEUED: "active",
+  RUNNING: "active",
+  UPLOADING: "active",
+  READY: "success",
+  complete: "success",
+  PASS: "success",
+  COMPARED: "success",
+};
+
 export function Status({ value }: { value: string }) {
   return (
-    <Tag
-      color={
-        ["FAILED", "failed", "WARN"].includes(value)
-          ? "volcano"
-          : ["READY", "complete", "PASS", "COMPARED"].includes(value)
-            ? "cyan"
-            : "default"
-      }
-    >
+    <Tag className={`status-tag status-${statusTone[value] || "neutral"}`}>
       {stateText[value] || value}
     </Tag>
   );
@@ -192,21 +239,31 @@ export function Chart({
   label: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const { token } = theme.useToken();
+  const { colorPrimary, colorTextSecondary, colorBorderSecondary } = token;
   useEffect(() => {
     if (!ref.current) return;
     const chart = echarts.init(ref.current);
     chart.setOption({
       animation: false,
       aria: { enabled: true },
-      color: ["#157d7b"],
-      grid: { left: 65, right: 30, top: 25, bottom: 55 },
+      color: [colorPrimary],
+      textStyle: { color: colorTextSecondary },
+      grid: { left: 52, right: 17, top: 32, bottom: 43 },
       tooltip: { trigger: "axis", renderMode: "richText" },
       xAxis: {
         type: "category",
         data: labels,
-        axisLabel: { rotate: labels.length > 8 ? 25 : 0 },
+        axisLine: { lineStyle: { color: colorBorderSecondary } },
+        axisTick: { show: false },
+        axisLabel: { color: colorTextSecondary, hideOverlap: true },
       },
-      yAxis: { type: "value", name: "MiB" },
+      yAxis: {
+        type: "value",
+        name: "MiB",
+        axisLabel: { color: colorTextSecondary },
+        splitLine: { lineStyle: { color: colorBorderSecondary } },
+      },
       series: [
         {
           name: label,
@@ -215,6 +272,7 @@ export function Chart({
           connectNulls: false,
           symbolSize: 7,
           barMaxWidth: 42,
+          lineStyle: { width: 2 },
         },
       ],
     });
@@ -224,19 +282,22 @@ export function Chart({
       resize.disconnect();
       chart.dispose();
     };
-  }, [labels, values, kind, label]);
+  }, [
+    labels,
+    values,
+    kind,
+    label,
+    colorPrimary,
+    colorTextSecondary,
+    colorBorderSecondary,
+  ]);
   return (
-    <Card title={label}>
-      <div
-        role="img"
-        aria-label={label}
-        ref={ref}
-        style={{ height: 280, width: "100%" }}
-      />
+    <div className="trend-chart">
+      <div className="chart-canvas" role="img" aria-label={label} ref={ref} />
       <details>
         <summary>查看图表原始 bytes</summary>
         <Json value={labels.map((label, i) => ({ label, bytes: values[i] }))} />
       </details>
-    </Card>
+    </div>
   );
 }
