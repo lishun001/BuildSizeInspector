@@ -8,6 +8,7 @@
 - `make browser-test` 通过，覆盖登录、比较、路径展开和分页、证据复核、规则保存、只读和无基线状态。使用相同测试夹具核对 320、390、900 和 1440 像素视口，并验证键盘导航焦点。截图在 `.buildsize/ui-polish/final/`。
 - `make typecheck`、`make lint`、`make build` 通过。构建仍报告已有的主包体积警告。Impeccable 检查将净变化条中央的零刻度识别为侧边饰线，图表刻度保留。
 - `make contracts` 在工作区扫入 Impeccable 的 `live-setup.md`，其中 JSON 模板含省略号，解析中止。相同脚本在不包含该技能目录的临时仓库副本中通过，核对了 6 份 Schema 和 6 份示例。本次验证在本机完成。
+- 2026-12-01 内网 Linux 快进到 `4c75a24`，重建并更新 Web 容器。通过内网 CA 验证 HTTPS 就绪接口、首页和比较路由的静态资源，线上 CSS 的 SHA-256 与容器内文件一致。核对了 API、Worker、Scheduler、PostgreSQL 和 Redis 的容器 ID 与部署配置摘要。旧 Web 镜像保留为 `buildsize-web:rollback-20261201-544be2b`。
 
 ## 其他条目路径预览
 
