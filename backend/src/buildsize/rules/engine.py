@@ -11,6 +11,8 @@ from buildsize.domain.contracts import BuildMeta, Evidence, Finding, Subject
 from buildsize.rules.config import RuleSettings
 
 RULE_VERSION = "1"
+DUPLICATE_CONTENT_RULE_VERSION = "2"
+DUPLICATE_IGNORED_PREFIX = "res/"
 
 
 @dataclass(frozen=True)
@@ -67,11 +69,12 @@ def evaluate(value: RuleInput, settings: RuleSettings) -> Iterator[Finding]:
         delta: int | None = None,
         proof: list[Evidence] | None = None,
         checks: list[str] | None = None,
+        version: str = RULE_VERSION,
     ) -> Finding:
         return Finding(
             schema_version=1,
             rule_id=rule,
-            rule_version=RULE_VERSION,
+            rule_version=version,
             confidence=confidence,
             severity="warning"
             if rule in {"APK_ABSOLUTE_BUDGET", "APK_GROWTH_THRESHOLD", "REPORT_DATA_INCOMPLETE"}
@@ -277,14 +280,24 @@ def evaluate(value: RuleInput, settings: RuleSettings) -> Iterator[Finding]:
                     ),
                 ],
             )
+    compressed_by_path = (
+        {entry.normalized_path: entry.compressed_bytes for entry in value.target.entries}
+        if value.target.duplicate_content
+        else {}
+    )
     for duplicate in value.target.duplicate_content:
+        paths = [path for path in duplicate.paths if not path.startswith(DUPLICATE_IGNORED_PREFIX)]
+        if len(paths) < 2:
+            continue
+        compressed_bytes = sum(compressed_by_path[path] for path in paths)
         yield finding(
             "DUPLICATE_ENTRY_CONTENT",
             "多路径存在相同非空内容",
-            f"{len(duplicate.paths)} 个条目具有相同内容 SHA-256，"
-            f"合计压缩 {duplicate.compressed_bytes} bytes；不保证可以删除。",
+            f"{len(paths)} 个条目具有相同内容 SHA-256，"
+            f"合计压缩 {compressed_bytes} bytes；不保证可以删除。",
             "content_sha256:" + duplicate.content_sha256,
             kind="apk_entry",
+            version=DUPLICATE_CONTENT_RULE_VERSION,
             proof=[
                 Evidence(
                     artifact_role="apk",

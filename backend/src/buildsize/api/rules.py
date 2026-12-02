@@ -26,6 +26,7 @@ from buildsize.db.models import (
 from buildsize.domain.contracts import BuildMeta, Contract
 from buildsize.domain.errors import BuildSizeError
 from buildsize.rules.config import RuleSettings
+from buildsize.rules.engine import DUPLICATE_CONTENT_RULE_VERSION, DUPLICATE_IGNORED_PREFIX
 from buildsize.services.builds import audit, authorized_build
 from buildsize.services.common import aware
 from buildsize.services.comparisons import compatibility
@@ -176,6 +177,18 @@ def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]
                     query = select(ApkEntryRow).where(
                         ApkEntryRow.revision_id == revision.id, ApkEntryRow.content_sha256 == digest
                     )
+                    if (
+                        row.rule_id == "DUPLICATE_ENTRY_CONTENT"
+                        and row.payload["rule_version"] == DUPLICATE_CONTENT_RULE_VERSION
+                    ):
+                        query = query.where(
+                            func.substr(
+                                ApkEntryRow.normalized_path, 1, len(DUPLICATE_IGNORED_PREFIX)
+                            )
+                            != DUPLICATE_IGNORED_PREFIX,
+                            ApkEntryRow.is_directory.is_(False),
+                            ApkEntryRow.uncompressed_bytes > 0,
+                        )
                     entries = db.scalars(query.order_by(ApkEntryRow.entry_index).limit(51)).all()
                     detail = {
                         "paths": [entry.normalized_path for entry in entries[:50]],

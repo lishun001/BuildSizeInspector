@@ -1,4 +1,5 @@
 import uuid
+from hashlib import sha256
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -125,6 +126,49 @@ def test_trend_does_not_mix_groups_and_has_unknown_points(pipeline: Harness):
         ).status_code
         == 404
     )
+
+
+def test_duplicate_findings_ignore_only_root_res_paths(pipeline: Harness):
+    h = pipeline
+    _, job = submit(h, *submission("old", {"assets/original": b"old"}, age=120))
+    run(h, job)
+    target, job = submit(
+        h,
+        *submission(
+            "new",
+            {
+                "res/drawable/browser_forward.png": b"icon",
+                "res/drawable/sdk_forward.png": b"icon",
+                "res/drawable/single.png": b"single",
+                "assets/single": b"single",
+                "res/raw/mixed": b"mixed",
+                "assets/res/duplicate": b"mixed",
+                "Res/duplicate": b"mixed",
+            },
+            age=60,
+        ),
+    )
+    run(h, job)
+    comparison = result(h, target)["result"]["comparison_id"]
+    url = f"/api/v1/comparisons/{comparison}"
+    findings = h.client.get(
+        f"{url}/findings?rule_id=DUPLICATE_ENTRY_CONTENT", headers=h.headers
+    ).json()["items"]
+    assert len(findings) == 1
+    item = findings[0]["finding"]
+    assert item["subject"]["key"] == "content_sha256:" + sha256(b"mixed").hexdigest()
+    assert "2 个条目" in item["explanation"] and "合计压缩 10 bytes" in item["explanation"]
+    detail = h.client.get(f"/api/v1/findings/{findings[0]['id']}", headers=h.headers).json()
+    source = detail["evidence"][0]["sources"][0]["value"]
+    assert set(source["paths"]) == {"assets/res/duplicate", "Res/duplicate"}
+    assert source["entry_count"] == 2
+    changes = h.client.get(f"{url}/changes?category=android_resource", headers=h.headers).json()
+    assert {row["path"] for row in changes["items"]} == {
+        "res/drawable/browser_forward.png",
+        "res/drawable/sdk_forward.png",
+        "res/drawable/single.png",
+        "res/raw/mixed",
+    }
 
 
 def test_concurrent_rule_updates_keep_one_version(pipeline: Harness):

@@ -91,6 +91,7 @@ export type Comparison = {
     quality_gate: string;
     absolute_budget_gate: string;
     finding_count: number;
+    finding_counts?: Record<string, number>;
     config_changes: {
       field: string;
       old: unknown;

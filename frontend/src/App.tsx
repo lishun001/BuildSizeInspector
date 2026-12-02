@@ -1108,6 +1108,21 @@ function GrowthSources({
   );
 }
 
+const findingTypeLabels: Record<string, string> = {
+  ABI_SET_CHANGED: "ABI 架构变化",
+  APK_ABSOLUTE_BUDGET: "APK 超过体积预算",
+  APK_GROWTH_THRESHOLD: "APK 增长超过阈值",
+  DUPLICATE_ENTRY_CONTENT: "重复内容",
+  NATIVE_GROWTH_UNEXPLAINED: "原生库增长",
+  NATIVE_LIBRARY_ADDED: "新增原生库",
+  PACKAGING_CHANGED: "压缩方式或大小变化",
+  REPORT_DATA_INCOMPLETE: "证据不完整",
+  UNITY_AUDIO_IMPORT_CHANGED: "音频导入设置变化",
+  UNITY_SOURCE_ENTERED_BUILD: "Unity 资源新增入包",
+  UNITY_TEXTURE_IMPORT_CHANGED: "纹理导入设置变化",
+  UNITY_VERSION_CHANGED: "Unity 版本变化",
+};
+
 function ComparisonPage() {
   const { id } = useParams();
   const { params, change, offset } = useFilters();
@@ -1115,6 +1130,8 @@ function ComparisonPage() {
   const data = useData<Comparison>(`/comparisons/${id}`, tick);
   const tab = params.get("tab") || "growth";
   const q = params.get("q") || "";
+  const ruleId = params.get("rule_id") || "";
+  const confidence = params.get("confidence") || "";
   const baseline = useData<Build>(
     data.data?.base_build_id ? `/builds/${data.data.base_build_id}` : null,
   );
@@ -1135,10 +1152,15 @@ function ComparisonPage() {
       ? `/comparisons/${id}/changes?layer=unity_asset&${query}`
       : null,
   );
+  const findingsQuery = new URLSearchParams({
+    limit: "25",
+    offset: String(offset),
+    q,
+  });
+  if (ruleId) findingsQuery.set("rule_id", ruleId);
+  if (confidence) findingsQuery.set("confidence", confidence);
   const findings = useData<Page<FindingItem>>(
-    tab === "findings"
-      ? `/comparisons/${id}/findings?limit=25&offset=${offset}&q=${encodeURIComponent(q)}${params.get("confidence") ? "&confidence=" + params.get("confidence") : ""}`
-      : null,
+    tab === "findings" ? `/comparisons/${id}/findings?${findingsQuery}` : null,
     tick,
   );
   const [selected, setSelected] = useState<string>();
@@ -1501,9 +1523,23 @@ function ComparisonPage() {
                     onSearch={(v) => change({ q: v, offset: "0" })}
                   />
                   <Select
+                    aria-label="发现类型"
+                    allowClear
+                    value={ruleId || undefined}
+                    placeholder="全部发现类型"
+                    style={{ width: 200 }}
+                    onChange={(v) => change({ rule_id: v || "", offset: "0" })}
+                    options={Object.keys(result.finding_counts ?? {})
+                      .sort()
+                      .map((value) => ({
+                        value,
+                        label: findingTypeLabels[value] ?? value,
+                      }))}
+                  />
+                  <Select
                     aria-label="置信等级"
                     allowClear
-                    value={params.get("confidence") || undefined}
+                    value={confidence || undefined}
                     placeholder="全部置信等级"
                     style={{ width: 190 }}
                     onChange={(v) =>
@@ -1557,7 +1593,15 @@ function ComparisonPage() {
                   ))
                 )}
                 {findings.data && !findings.data.items.length && (
-                  <Blank text="当前过滤范围没有 findings；旧修订可能未执行规则，可由管理员重新分析。" />
+                  <Blank
+                    text={
+                      ruleId || confidence || q
+                        ? "没有符合筛选条件的发现"
+                        : result.finding_count == null
+                          ? "此比较尚未生成发现，可由管理员重新分析。"
+                          : "没有发现记录"
+                    }
+                  />
                 )}
                 <Pager
                   offset={offset}

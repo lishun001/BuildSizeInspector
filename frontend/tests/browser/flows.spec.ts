@@ -164,6 +164,32 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(
     page.getByText("数据层或来源证据不完整", { exact: true }),
   ).toBeVisible();
+  await page.goto(
+    `/comparisons/${built.result.comparison_id}?tab=findings&offset=25`,
+  );
+  const findingType = page.getByRole("combobox", { name: "发现类型" });
+  const confidence = page.getByRole("combobox", { name: "置信等级" });
+  await findingType.click();
+  await page.getByText("原生库增长", { exact: true }).click();
+  await expect(page).toHaveURL(/rule_id=NATIVE_GROWTH_UNEXPLAINED/);
+  await expect(page).not.toHaveURL(/offset=25/);
+  const nativeGrowth = page.getByRole("heading", {
+    name: "native 增长缺少精确内部映射",
+    exact: true,
+  });
+  await expect(nativeGrowth).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "新增 native 库条目", exact: true }),
+  ).toHaveCount(0);
+  await confidence.click();
+  await page.getByText("已观测事实", { exact: true }).click();
+  await expect(
+    page.getByText("没有符合筛选条件的发现", { exact: true }),
+  ).toBeVisible();
+  await confidence.click();
+  await page.getByText("待验证假设", { exact: true }).click();
+  await page.reload();
+  await expect(nativeGrowth).toBeVisible();
   await page
     .getByRole("button", { name: "查看证据", exact: true })
     .first()
