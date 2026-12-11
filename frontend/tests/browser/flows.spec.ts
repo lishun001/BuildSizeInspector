@@ -116,6 +116,15 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(targetHeader).toContainText(built.metadata.version_name);
   await expect(targetHeader).toContainText(built.metadata.branch);
   await expect(
+    page.getByRole("tab", { name: "文件差异", exact: true }),
+  ).toHaveCount(0);
+  await page.goto(
+    `/comparisons/${built.result.comparison_id}?tab=files&q=native.so&offset=25`,
+  );
+  await expect(
+    page.getByRole("tab", { name: "增长来源", selected: true }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("columnheader", { name: "APK 区域", exact: true }),
   ).toBeVisible();
   const apkRegion = (label: string) =>

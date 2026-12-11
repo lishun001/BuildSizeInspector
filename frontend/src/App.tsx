@@ -1128,7 +1128,13 @@ function ComparisonPage() {
   const { params, change, offset } = useFilters();
   const [tick, setTick] = useState(0);
   const data = useData<Comparison>(`/comparisons/${id}`, tick);
-  const tab = params.get("tab") || "growth";
+  const requestedTab = params.get("tab");
+  const tab =
+    requestedTab === "unity" ||
+    requestedTab === "config" ||
+    requestedTab === "findings"
+      ? requestedTab
+      : "growth";
   const q = params.get("q") || "";
   const ruleId = params.get("rule_id") || "";
   const confidence = params.get("confidence") || "";
@@ -1144,9 +1150,6 @@ function ComparisonPage() {
       : null,
   );
   const query = `limit=25&offset=${offset}&q=${encodeURIComponent(q)}&sort=${params.get("sort") || "delta"}${params.get("status") ? "&status=" + encodeURIComponent(params.get("status")!) : ""}`;
-  const files = useData<Page<Change>>(
-    tab === "files" ? `/comparisons/${id}/changes?${query}` : null,
-  );
   const unity = useData<Page<UnityChange>>(
     tab === "unity"
       ? `/comparisons/${id}/changes?layer=unity_asset&${query}`
@@ -1309,80 +1312,6 @@ function ComparisonPage() {
               />
             ) : (
               <Blank text="无可比较的物理增量；无基线不能视为零增长。" />
-            ),
-          },
-          {
-            key: "files",
-            label: "文件差异",
-            children: (
-              <Card>
-                <Space wrap className="table-tools">
-                  <Input.Search
-                    aria-label="差异路径搜索"
-                    defaultValue={q}
-                    placeholder="搜索 APK 路径"
-                    onSearch={(v) => change({ q: v, offset: "0" })}
-                  />
-                  <Select
-                    aria-label="差异状态"
-                    allowClear
-                    placeholder="全部变化状态"
-                    value={params.get("status") || undefined}
-                    onChange={(v) => change({ status: v || "", offset: "0" })}
-                    options={[
-                      "ADDED",
-                      "REMOVED",
-                      "MODIFIED",
-                      "PACKAGING_CHANGED",
-                      "UNCHANGED",
-                    ].map((v) => ({ value: v, label: v }))}
-                  />
-                  <Select
-                    aria-label="差异排序"
-                    value={params.get("sort") || "delta"}
-                    onChange={(v) => change({ sort: v, offset: "0" })}
-                    options={[
-                      { value: "delta", label: "增长优先" },
-                      { value: "absolute_delta", label: "变化绝对值优先" },
-                      { value: "old_bytes", label: "基线大小" },
-                      { value: "new_bytes", label: "目标大小" },
-                    ]}
-                  />
-                </Space>
-                {files.loading ? (
-                  <Loading />
-                ) : files.error ? (
-                  <ErrorBox error={files.error} />
-                ) : (
-                  <Table
-                    rowKey="path"
-                    pagination={false}
-                    dataSource={files.data?.items}
-                    columns={[
-                      { title: "APK 路径", dataIndex: "path" },
-                      { title: "状态", dataIndex: "status" },
-                      ...(
-                        ["old_bytes", "new_bytes", "delta_bytes"] as const
-                      ).map((k) => ({
-                        title: {
-                          old_bytes: "旧压缩",
-                          new_bytes: "新压缩",
-                          delta_bytes: "压缩增量",
-                        }[k],
-                        dataIndex: k,
-                        render: (v: number | null) => (
-                          <Bytes value={v} delta={k === "delta_bytes"} />
-                        ),
-                      })),
-                    ]}
-                  />
-                )}
-                <Pager
-                  offset={offset}
-                  next={files.data?.next_offset}
-                  onChange={(n) => change({ offset: String(n) })}
-                />
-              </Card>
             ),
           },
           {
