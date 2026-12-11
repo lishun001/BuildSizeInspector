@@ -2,6 +2,11 @@
 
 更新日期：2026-12-11，Asia/Shanghai。
 
+## 配置差异页用途说明
+
+- 在配置表上方说明基线和目标构建的旧值与新值，用 CPU 架构变化举例说明怎样查对应原生库，并解释「缺失/未知」。
+- `make browser-test` 已验证说明在配置差异页可见。`make lint`、`make typecheck` 和 `make build` 通过。本次改动在本地验证。
+
 ## Unity 资源展示内置 AssetBundle 差异
 
 - 版本对比新增 Bundle 差异表，支持 YooAsset 和自定义 AssetBundle，按实际 APK 压缩字节展示。Player 与 Bundle 列表只展示变化条目。构建清单以包内路径和内容 SHA-256 核验，两端具备清单时可查看源资源的进出变化。历史报告可使用现有 APK 路径比较已识别的 Bundle。

@@ -1567,6 +1567,26 @@ function ComparisonPage() {
             label: "配置差异",
             children: (
               <Card>
+                <Alert
+                  type="info"
+                  title="核对两次构建的打包设置"
+                  description={
+                    <>
+                      <div>
+                        旧值和新值分别来自基线与目标构建。可查看 Unity 版本、CPU
+                        架构、脚本后端、代码裁剪和压缩设置的变化。
+                      </div>
+                      <div>
+                        例如目标构建新增 <code>armeabi-v7a</code>
+                        ，可到「增长来源 → 原生库」核对新增的 <code>
+                          .so
+                        </code>{" "}
+                        和实际占用大小。
+                      </div>
+                      <div>「缺失/未知」表示那次构建没有记录该设置。</div>
+                    </>
+                  }
+                />
                 <Table
                   rowKey="field"
                   pagination={false}
@@ -1586,7 +1606,7 @@ function ComparisonPage() {
                   ]}
                 />
                 <p className="muted">
-                  未知值不推断为默认配置；列表为有界预览，完整元数据可从两端构建下载。
+                  列表仅预览字段值，完整元数据可从两端构建下载。
                 </p>
               </Card>
             ),
