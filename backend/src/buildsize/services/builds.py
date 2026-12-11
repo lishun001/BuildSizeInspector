@@ -37,7 +37,7 @@ from buildsize.services.common import aware, fingerprint, now
 from buildsize.storage.apk_download import download_target, protect_url, reveal_url
 from buildsize.storage.local import BlobStorage, StagedUpload
 
-PARSER_SET = "apk-zip-2:unity-2:git-1:rules-2:m5-1"
+PARSER_SET = "apk-zip-2:unity-2:git-1:rules-3:m5-1"
 REPORTS: dict[str, type[Contract]] = {
     "unity_report": UnityReport,
     "asset_importers": AssetImporters,

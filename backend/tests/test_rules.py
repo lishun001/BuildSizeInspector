@@ -169,11 +169,11 @@ def test_packaging_duplicates_and_declared_config(tmp_path):
     from dataclasses import replace
 
     value = context(tmp_path)
-    old = snapshot(tmp_path, "stored.apk", {"assets/x": b"a" * 1000})
+    old = snapshot(tmp_path, "stored.apk", {"assets/bin/Data/x": b"a" * 1000})
     new = snapshot(
         tmp_path,
         "deflated.apk",
-        {"assets/x": b"a" * 1000, "assets/y": b"a" * 1000},
+        {"assets/bin/Data/x": b"a" * 1000, "assets/bin/Data/y": b"a" * 1000},
         zipfile.ZIP_DEFLATED,
     )
     meta = copy.deepcopy(value.target_meta.model_dump())

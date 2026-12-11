@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
 
 from buildsize.analyzers.unity_report import preview_settings
 from buildsize.api.builds import comparison_access
@@ -26,11 +27,16 @@ from buildsize.db.models import (
 from buildsize.domain.contracts import BuildMeta, Contract
 from buildsize.domain.errors import BuildSizeError
 from buildsize.rules.config import RuleSettings
-from buildsize.rules.engine import DUPLICATE_CONTENT_RULE_VERSION, DUPLICATE_IGNORED_PREFIX
+from buildsize.rules.engine import (
+    DUPLICATE_IGNORED_PREFIX,
+    RES_EXCLUSION_RULE_VERSION,
+    UNITY_DUPLICATE_RULE_VERSION,
+    is_unity_duplicate_path,
+)
 from buildsize.services.builds import audit, authorized_build
 from buildsize.services.common import aware
 from buildsize.services.comparisons import compatibility
-from buildsize.services.rules import current_settings
+from buildsize.services.rules import current_settings, unity_resource_paths
 
 router = APIRouter(prefix="/api/v1")
 
@@ -135,6 +141,43 @@ def finding_access(db: DB, actor: Auth, finding_id: uuid.UUID) -> tuple[FindingR
     return row, comparison_access(db, actor, row.comparison_id)
 
 
+def duplicate_paths(
+    db: Session, revision: AnalysisRevision, digest: str, rule_version: str | None
+) -> dict[str, Any]:
+    query = select(ApkEntryRow).where(
+        ApkEntryRow.revision_id == revision.id, ApkEntryRow.content_sha256 == digest
+    )
+    if rule_version in {RES_EXCLUSION_RULE_VERSION, UNITY_DUPLICATE_RULE_VERSION}:
+        query = query.where(ApkEntryRow.is_directory.is_(False), ApkEntryRow.uncompressed_bytes > 0)
+    if rule_version == UNITY_DUPLICATE_RULE_VERSION:
+        unity_paths = unity_resource_paths(db, revision)
+        candidates = db.execute(
+            query.with_only_columns(ApkEntryRow.normalized_path, ApkEntryRow.category)
+            .where(ApkEntryRow.normalized_path.startswith("assets/", autoescape=True))
+            .order_by(ApkEntryRow.entry_index)
+            .execution_options(yield_per=500)
+        )
+        paths: list[str] = []
+        count = 0
+        for path, category in candidates:
+            if is_unity_duplicate_path(path, category, unity_paths):
+                count += 1
+                if len(paths) < 50:
+                    paths.append(path)
+        return {"paths": paths, "paths_truncated": count > len(paths), "entry_count": count}
+    if rule_version == RES_EXCLUSION_RULE_VERSION:
+        query = query.where(
+            func.substr(ApkEntryRow.normalized_path, 1, len(DUPLICATE_IGNORED_PREFIX))
+            != DUPLICATE_IGNORED_PREFIX
+        )
+    entries = db.scalars(query.order_by(ApkEntryRow.entry_index).limit(51)).all()
+    return {
+        "paths": [entry.normalized_path for entry in entries[:50]],
+        "paths_truncated": len(entries) > 50,
+        "entry_count": db.scalar(select(func.count()).select_from(query.subquery())),
+    }
+
+
 @router.get("/findings/{finding_id}")
 def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]:
     row, comparison = finding_access(db, actor, finding_id)
@@ -174,29 +217,12 @@ def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]
                         }
                 elif locator.startswith("content_sha256:"):
                     digest = locator.removeprefix("content_sha256:")
-                    query = select(ApkEntryRow).where(
-                        ApkEntryRow.revision_id == revision.id, ApkEntryRow.content_sha256 == digest
+                    version = (
+                        row.payload["rule_version"]
+                        if row.rule_id == "DUPLICATE_ENTRY_CONTENT"
+                        else None
                     )
-                    if (
-                        row.rule_id == "DUPLICATE_ENTRY_CONTENT"
-                        and row.payload["rule_version"] == DUPLICATE_CONTENT_RULE_VERSION
-                    ):
-                        query = query.where(
-                            func.substr(
-                                ApkEntryRow.normalized_path, 1, len(DUPLICATE_IGNORED_PREFIX)
-                            )
-                            != DUPLICATE_IGNORED_PREFIX,
-                            ApkEntryRow.is_directory.is_(False),
-                            ApkEntryRow.uncompressed_bytes > 0,
-                        )
-                    entries = db.scalars(query.order_by(ApkEntryRow.entry_index).limit(51)).all()
-                    detail = {
-                        "paths": [entry.normalized_path for entry in entries[:50]],
-                        "paths_truncated": len(entries) > 50,
-                        "entry_count": db.scalar(
-                            select(func.count()).select_from(query.subquery())
-                        ),
-                    }
+                    detail = duplicate_paths(db, revision, digest, version)
                 resolved.append(
                     {
                         "build_id": str(build.id),

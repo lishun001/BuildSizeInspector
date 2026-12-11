@@ -12,11 +12,13 @@ from buildsize.db.models import (
     Project,
     RuleConfigRow,
     UnityChangeRow,
+    UnityContainerRow,
 )
 from buildsize.domain.apk import ApkSnapshot
 from buildsize.domain.contracts import BuildMeta
 from buildsize.rules.config import RuleSettings
 from buildsize.rules.engine import RuleInput, evaluate
+from buildsize.services.bundles import registered_paths
 from buildsize.services.common import fingerprint
 
 
@@ -37,6 +39,17 @@ def current_settings(db: Session, project: Project) -> RuleSettings:
 def freeze_rules(db: Session, comparison: Comparison, project: Project) -> None:
     comparison.rules_version = project.rules_version
     comparison.rules_snapshot = current_settings(db, project).model_dump(mode="json")
+
+
+def unity_resource_paths(db: Session, revision: AnalysisRevision) -> set[str]:
+    paths = registered_paths(revision)
+    for container_paths in db.scalars(
+        select(UnityContainerRow.apk_paths).where(
+            UnityContainerRow.revision_id == revision.id, UnityContainerRow.mapping_state == "exact"
+        )
+    ):
+        paths.update(container_paths)
+    return paths
 
 
 def persist_findings(
@@ -85,6 +98,11 @@ def persist_findings(
         assets,
         importers,
         unity_summary,
+        reported_unity_paths=(
+            frozenset(unity_resource_paths(db, revision))
+            if target.duplicate_content
+            else frozenset()
+        ),
     )
     counts: dict[str, int] = {}
     total = 0

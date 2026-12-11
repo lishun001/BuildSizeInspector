@@ -1,17 +1,19 @@
 """规则只输出带证据的非相加 finding；不改写 APK 字节账或采集事实。"""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from buildsize.analyzers.unity_report import preview_settings
 from buildsize.comparison.apk import compare_apks
+from buildsize.comparison.bundles import BUNDLE_SUFFIXES, YOO_PREFIX
 from buildsize.domain.apk import ApkSnapshot
 from buildsize.domain.contracts import BuildMeta, Evidence, Finding, Subject
 from buildsize.rules.config import RuleSettings
 
 RULE_VERSION = "1"
-DUPLICATE_CONTENT_RULE_VERSION = "2"
+RES_EXCLUSION_RULE_VERSION = "2"
+UNITY_DUPLICATE_RULE_VERSION = "3"
 DUPLICATE_IGNORED_PREFIX = "res/"
 
 
@@ -28,6 +30,15 @@ class RuleInput:
     unity_changes: list[dict[str, Any]]
     importer_changes: list[dict[str, Any]]
     unity_summary: dict[str, Any]
+    reported_unity_paths: frozenset[str] = frozenset()
+
+
+def is_unity_duplicate_path(path: str, category: str, known_paths: Set[str]) -> bool:
+    return path.startswith("assets/") and (
+        category in {"unity_data", "builtin_bundle"}
+        or path in known_paths
+        or (path.startswith(YOO_PREFIX) and path.lower().endswith(BUNDLE_SUFFIXES))
+    )
 
 
 def known_changes(old: dict[str, Any], new: dict[str, Any], prefix: str = "") -> list[str]:
@@ -280,13 +291,18 @@ def evaluate(value: RuleInput, settings: RuleSettings) -> Iterator[Finding]:
                     ),
                 ],
             )
+    unity_paths = value.reported_unity_paths.union(value.target.asset_bundle_paths)
     compressed_by_path = (
-        {entry.normalized_path: entry.compressed_bytes for entry in value.target.entries}
+        {
+            entry.normalized_path: entry.compressed_bytes
+            for entry in value.target.entries
+            if is_unity_duplicate_path(entry.normalized_path, entry.category, unity_paths)
+        }
         if value.target.duplicate_content
         else {}
     )
     for duplicate in value.target.duplicate_content:
-        paths = [path for path in duplicate.paths if not path.startswith(DUPLICATE_IGNORED_PREFIX)]
+        paths = [path for path in duplicate.paths if path in compressed_by_path]
         if len(paths) < 2:
             continue
         compressed_bytes = sum(compressed_by_path[path] for path in paths)
@@ -294,16 +310,17 @@ def evaluate(value: RuleInput, settings: RuleSettings) -> Iterator[Finding]:
             "DUPLICATE_ENTRY_CONTENT",
             "多路径存在相同非空内容",
             f"{len(paths)} 个条目具有相同内容 SHA-256，"
+            "范围为 APK 中的 Unity 资源，"
             f"合计压缩 {compressed_bytes} bytes；不保证可以删除。",
             "content_sha256:" + duplicate.content_sha256,
             kind="apk_entry",
-            version=DUPLICATE_CONTENT_RULE_VERSION,
+            version=UNITY_DUPLICATE_RULE_VERSION,
             proof=[
                 Evidence(
                     artifact_role="apk",
                     artifact_sha256=value.target.apk_sha256,
                     locator="content_sha256:" + duplicate.content_sha256,
-                    summary="相同内容哈希的多个非空条目。",
+                    summary="相同内容哈希的多个非空 Unity 资源条目。",
                 )
             ],
         )

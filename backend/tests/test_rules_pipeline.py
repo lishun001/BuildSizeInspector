@@ -1,5 +1,7 @@
+import json
 import uuid
 from hashlib import sha256
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -128,10 +130,23 @@ def test_trend_does_not_mix_groups_and_has_unknown_points(pipeline: Harness):
     )
 
 
-def test_duplicate_findings_ignore_only_root_res_paths(pipeline: Harness):
+def test_duplicate_findings_use_only_unity_resources(pipeline: Harness):
     h = pipeline
     _, job = submit(h, *submission("old", {"assets/original": b"old"}, age=120))
     run(h, job)
+    report_path = Path(__file__).resolve().parents[2] / "examples/unity-report.json"
+    report = json.loads(report_path.read_text())
+    report.pop("run_id")
+    report["containers"][0]["short_path"] = "assets/export/player-data"
+    report["asset_bundles"] = [
+        {
+            "source": "custom",
+            "name": "encrypted",
+            "apk_path": "assets/custom/encrypted",
+            "content_sha256": sha256(b"mixed").hexdigest(),
+            "asset_paths": ["Assets/Test.png"],
+        }
+    ]
     target, job = submit(
         h,
         *submission(
@@ -139,13 +154,22 @@ def test_duplicate_findings_ignore_only_root_res_paths(pipeline: Harness):
             {
                 "res/drawable/browser_forward.png": b"icon",
                 "res/drawable/sdk_forward.png": b"icon",
-                "res/drawable/single.png": b"single",
-                "assets/single": b"single",
                 "res/raw/mixed": b"mixed",
-                "assets/res/duplicate": b"mixed",
-                "Res/duplicate": b"mixed",
+                "assets/bin/Data/player": b"mixed",
+                "assets/export/player-data": b"mixed",
+                "assets/yoo/GamePackage/level.bundle": b"mixed",
+                "assets/yoo/GamePackage/manifest.hash": b"mixed",
+                "assets/custom/encrypted": b"mixed",
+                "assets/sdk/stats.bundle": b"mixed",
+                "lib/arm64-v8a/sdk.so": b"mixed",
+                "assets/bin/Data/single": b"single",
+                "assets/sdk/single": b"single",
+                "assets/custom/plain-a": b"UnityFS\0plain",
+                "assets/custom/plain-b": b"UnityFS\0plain",
+                "res/raw/plain": b"UnityFS\0plain",
             },
             age=60,
+            reports={"unity_report": report},
         ),
     )
     run(h, job)
@@ -154,21 +178,45 @@ def test_duplicate_findings_ignore_only_root_res_paths(pipeline: Harness):
     findings = h.client.get(
         f"{url}/findings?rule_id=DUPLICATE_ENTRY_CONTENT", headers=h.headers
     ).json()["items"]
-    assert len(findings) == 1
-    item = findings[0]["finding"]
-    assert item["subject"]["key"] == "content_sha256:" + sha256(b"mixed").hexdigest()
-    assert "2 个条目" in item["explanation"] and "合计压缩 10 bytes" in item["explanation"]
-    detail = h.client.get(f"/api/v1/findings/{findings[0]['id']}", headers=h.headers).json()
-    source = detail["evidence"][0]["sources"][0]["value"]
-    assert set(source["paths"]) == {"assets/res/duplicate", "Res/duplicate"}
-    assert source["entry_count"] == 2
+    by_hash = {
+        row["finding"]["subject"]["key"].removeprefix("content_sha256:"): row for row in findings
+    }
+    expected = {
+        b"mixed": {
+            "assets/bin/Data/player",
+            "assets/export/player-data",
+            "assets/yoo/GamePackage/level.bundle",
+            "assets/custom/encrypted",
+        },
+        b"UnityFS\0plain": {"assets/custom/plain-a", "assets/custom/plain-b"},
+    }
+    assert set(by_hash) == {sha256(content).hexdigest() for content in expected}
+    for content, paths in expected.items():
+        item = by_hash[sha256(content).hexdigest()]
+        assert item["finding"]["rule_version"] == "3"
+        assert f"{len(paths)} 个条目" in item["finding"]["explanation"]
+        assert f"合计压缩 {len(paths) * len(content)} bytes" in item["finding"]["explanation"]
+        detail = h.client.get(f"/api/v1/findings/{item['id']}", headers=h.headers).json()
+        source = detail["evidence"][0]["sources"][0]["value"]
+        assert set(source["paths"]) == paths
+        assert source["entry_count"] == len(paths)
     changes = h.client.get(f"{url}/changes?category=android_resource", headers=h.headers).json()
     assert {row["path"] for row in changes["items"]} == {
         "res/drawable/browser_forward.png",
         "res/drawable/sdk_forward.png",
-        "res/drawable/single.png",
         "res/raw/mixed",
+        "res/raw/plain",
     }
+    # 用同一 APK 填入旧版规则快照，验证历史证据仍沿用 v2 的范围。
+    legacy_id = by_hash[sha256(b"mixed").hexdigest()]["id"]
+    with Session(h.engine) as db:
+        archived = db.get(FindingRow, uuid.UUID(legacy_id))
+        assert archived is not None
+        archived.payload = {**archived.payload, "rule_version": "2"}
+        db.commit()
+    legacy = h.client.get(f"/api/v1/findings/{legacy_id}", headers=h.headers).json()
+    paths = legacy["evidence"][0]["sources"][0]["value"]["paths"]
+    assert "assets/sdk/stats.bundle" in paths and "res/raw/mixed" not in paths
 
 
 def test_concurrent_rule_updates_keep_one_version(pipeline: Harness):

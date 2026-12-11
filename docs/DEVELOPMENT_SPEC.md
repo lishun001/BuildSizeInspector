@@ -675,7 +675,7 @@ crc32, content_sha256, category, detected_abi
 
 同构建中，不同路径但非空内容 SHA-256 相同，可提示“存在相同内容的多个 ZIP 条目”。实际占用等于这些条目自身压缩字节之和。
 
-“原因与证据”的重复内容规则 v2 排除 APK 根目录下的 `res/` 路径。只有排除后仍有至少两个同内容的条目才生成发现，条目数、压缩字节和证据路径使用同一范围。APK 索引和体积统计仍覆盖完整包。
+“原因与证据”的重复内容规则 v3 仅检查 APK 的 Unity 资产条目，包括 Unity Data、配置识别的首包 Bundle、YooAsset 内置 Bundle、APK 文件头或已核验构建清单识别的 AssetBundle，以及 Unity 报告精确映射的资产路径。至少有两个范围内的非空条目内容相同才生成发现，条目数、压缩字节和证据路径使用同一范围。APK 索引和体积统计仍覆盖完整包。
 
 这不是“可以安全删除”的结论。不同 ABI、资源装载路径或 SDK 可能要求各自副本。删除可节省大小仅能标为理论值，不能并入已证实优化收益。资源同时被多个 Bundle 引用也不自动证明资源字节重复存储。
 
@@ -813,7 +813,7 @@ P0 只允许同项目内比较，双方权限必须验证。不同 ABI/Developme
 | `UNITY_AUDIO_IMPORT_CHANGED` | 同类音频证据 | 同上 |
 | `UNITY_VERSION_CHANGED` | Unity 版本不同 | 配置事实；相关 native 增长仅候选原因 |
 | `PACKAGING_CHANGED` | 内容哈希相同但条目压缩大小/方法变化 | 压缩表示变化事实，具体配置原因需证据 |
-| `DUPLICATE_ENTRY_CONTENT` | 排除根目录 `res/` 后仍有多路径同非空内容哈希 | 重复内容事实，不保证可删除 |
+| `DUPLICATE_ENTRY_CONTENT` | 多个 Unity APK 资产条目的非空内容哈希相同 | 重复内容事实，不保证可删除 |
 | `REPORT_DATA_INCOMPLETE` | 报告缺失、错误、不支持或来源映射不足 | 说明受影响的结论范围 |
 | `NATIVE_GROWTH_UNEXPLAINED` | native 增长但无精确映射 | hypothesis；列出需检查的配置，不猜开发者 |
 
