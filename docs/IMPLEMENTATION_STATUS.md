@@ -5,7 +5,8 @@
 ## 版本对比移除独立文件差异标签
 
 - 版本对比保留增长来源、Unity 资源、配置差异和原因与证据。APK 文件差异可从增长来源按区域展开，旧 `tab=files` 比较链接显示增长来源。
-- `make browser-test` 验证标签移除、旧链接回退及区域路径分页。`make lint`、`make typecheck`、`make build` 和跟踪文件副本的协议校验通过。本次变更在本地验证。
+- `make browser-test` 验证标签移除、旧链接回退及区域路径分页。`make lint`、`make typecheck`、`make build` 和跟踪文件副本的协议校验通过。
+- 2026-12-11 内网 Linux 拉取 `746af47` 并更新 Web 容器。通过内网 CA 验证 HTTPS 就绪和旧比较链接加载的新版 JS，线上资源 SHA-256 与本地构建一致。核对 API、Worker、Scheduler、PostgreSQL、Redis 的容器 ID 与部署配置摘要。旧 Web 镜像保留为 `buildsize-web:rollback-a505e12-20261211T060248Z`。
 
 ## 原因与证据按发现类型筛选
 
