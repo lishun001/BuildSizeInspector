@@ -5,7 +5,8 @@
 ## 配置差异页用途说明
 
 - 在配置表上方说明基线和目标构建的旧值与新值，用 CPU 架构变化举例说明怎样查对应原生库，并解释「缺失/未知」。
-- `make browser-test` 已验证说明在配置差异页可见。`make lint`、`make typecheck` 和 `make build` 通过。本次改动在本地验证。
+- `make browser-test` 已验证说明在配置差异页可见。`make lint`、`make typecheck` 和 `make build` 通过。
+- 2026-12-11 内网 Linux 拉取 `1be148d` 并更新 Web。通过内网 CA 验证 HTTPS 就绪接口及配置差异页加载新版 JS，线上资源 SHA-256 与本地构建一致。核对 API、Worker、Scheduler、PostgreSQL、Redis 的容器 ID 和部署配置摘要。旧 Web 镜像保留为 `buildsize-web:rollback-044f4f1-20261211T070207Z`。
 
 ## Unity 资源展示内置 AssetBundle 差异
 
