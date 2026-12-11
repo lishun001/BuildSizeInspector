@@ -5,7 +5,9 @@
 ## 重复内容仅检查 Unity 资源
 
 - 重复内容规则 v3 仅保留 Unity Data、内置和已识别的 AssetBundle，以及 Unity 报告精确映射的 APK 资产。混合组按此范围重算数量和压缩字节，证据路径使用相同范围。旧发现继续读取它的原规则版本。
-- `make test-postgres-container` 共 202 项通过。定向回归覆盖 SDK 与 Unity 混合组、YooAsset、自定义包清单与文件头、精确容器映射及旧版证据。格式检查、类型检查、前端构建和跟踪文件副本的协议校验通过。本次改动在本地验证。
+- `make test-postgres-container` 共 202 项通过。定向回归覆盖 SDK 与 Unity 混合组、YooAsset、自定义包清单与文件头、精确容器映射及旧版证据。格式检查、类型检查、前端构建和跟踪文件副本的协议校验通过。
+- 2026-12-11 内网 Linux 部署 `caafc3f`，更新 API、Worker、Scheduler 并重载 Web 反代。切换前无运行或排队中的分析任务。HTTPS 就绪和 Celery ping 通过，核对了 Web、PostgreSQL、Redis 容器及部署配置摘要。旧后端镜像保留标签 `d11d5ed-20261211T072829Z`。
+- 在生产库只读复算 GemCrew #57，历史比较保存了 141 条重复发现，v3 根据冻结索引会生成 2 条。核对 v3 条目数与证据路径一致，两张 SDK 图标在旧规则详情仍可读取。没有写入新比较或重分析生产构建。
 
 ## 配置差异页用途说明
 
