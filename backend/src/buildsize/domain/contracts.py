@@ -221,6 +221,26 @@ class OutputFile(Contract):
     bytes: ByteCount
 
 
+class AssetBundleReportEntry(Contract):
+    source: Literal["yooasset", "custom"]
+    name: Annotated[str, Field(min_length=1, max_length=1024)]
+    apk_path: Annotated[str, Field(min_length=8, max_length=1024, pattern=r"^assets/")]
+    content_sha256: Sha256
+    asset_paths: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=1024)]], Field(max_length=100000)
+    ]
+
+    @model_validator(mode="after")
+    def canonical_path(self) -> Self:
+        if (
+            any(part in {"", ".", ".."} for part in self.apk_path.split("/"))
+            or "\\" in self.apk_path
+            or "\x00" in self.apk_path
+        ):
+            raise ValueError("Bundle 路径必须为规范化的 APK assets 路径")
+        return self
+
+
 class UnityReport(Contract):
     schema_version: Literal[1]
     run_id: RunId
@@ -234,6 +254,9 @@ class UnityReport(Contract):
     containers: list[UnityContainer]
     output_files: list[OutputFile]
     warnings: list[str]
+    asset_bundles: Annotated[list[AssetBundleReportEntry], Field(max_length=10000)] = Field(
+        default_factory=list, exclude_if=lambda rows: not rows
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -255,6 +278,9 @@ class UnityReport(Contract):
     @model_validator(mode="after")
     def container_indices(self) -> Self:
         unique([item.container_index for item in self.containers], "container_index")
+        unique([item.apk_path for item in self.asset_bundles], "Bundle APK 路径")
+        if sum(len(item.asset_paths) for item in self.asset_bundles) > 100000:
+            raise ValueError("Bundle 报告超过资源路径预算")
         return self
 
 

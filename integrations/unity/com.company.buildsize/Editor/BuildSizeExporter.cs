@@ -124,6 +124,9 @@ namespace BuildSize.Editor
                                     "detailed_report_requested", (report.summary.options & BuildOptions.DetailedBuildReport) != 0,
                                     "unity_reported_total_bytes", reportedTotal, "containers", containers,
                                     "output_files", files, "warnings", warnings);
+                    var bundleRecords = AssetBundleReports.Capture(Path.GetDirectoryName(Application.dataPath),
+                        report.summary.platform.ToString(), runId, warnings);
+                    if (bundleRecords.Count > 0) unity.Add("asset_bundles", bundleRecords);
                     var payloads = new SortedDictionary<string, object>(StringComparer.Ordinal) {
                         { "unity-report.json", unity }, { "unity-settings.json", Settings(report, runId, actualScenes) }
                     };

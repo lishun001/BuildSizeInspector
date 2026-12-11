@@ -55,3 +55,4 @@ class ApkSnapshot:
     directories: tuple[DirectorySize, ...]
     duplicate_content: tuple[DuplicateContent, ...]
     warnings: tuple[str, ...]
+    asset_bundle_paths: tuple[str, ...] = ()

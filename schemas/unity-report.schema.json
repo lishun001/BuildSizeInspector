@@ -147,6 +147,44 @@
         "additionalProperties": false
       }
     },
+    "asset_bundles": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "enum": ["yooasset", "custom"]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "apk_path": {
+            "type": "string",
+            "pattern": "^assets/",
+            "minLength": 8,
+            "maxLength": 1024
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "asset_paths": {
+            "type": "array",
+            "maxItems": 100000,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          }
+        },
+        "required": ["source", "name", "apk_path", "content_sha256", "asset_paths"],
+        "additionalProperties": false
+      }
+    },
     "warnings": {
       "type": "array",
       "items": {

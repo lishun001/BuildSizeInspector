@@ -160,6 +160,23 @@ export type UnityAsset = {
   asset_type: string;
   packed_bytes: number;
 };
+export type AssetBundleChange = {
+  key: string;
+  name: string;
+  source: "yooasset" | "assetbundle";
+  status: string;
+  old_path: string | null;
+  new_path: string | null;
+  old_bytes: number;
+  new_bytes: number;
+  delta_bytes: number;
+  assets: {
+    added_count: number;
+    removed_count: number;
+    added_paths: string[];
+    removed_paths: string[];
+  } | null;
+};
 export type UnityChange = {
   group_key: string;
   source_guid: string | null;

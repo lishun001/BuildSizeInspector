@@ -33,7 +33,17 @@ def test_real_browser_flows(pipeline: Harness):
     if not executable and not os.getenv("BUILDSIZE_PLAYWRIGHT_INSTALLED"):
         pytest.skip("NOT_VERIFIED：设置浏览器路径或按前端说明安装 Chromium")
     first, job = submit(
-        h, *submission("browser-base", {"assets/base": b"a", "classes.dex": b"dex"}, age=120)
+        h,
+        *submission(
+            "browser-base",
+            {
+                "assets/base": b"a",
+                "classes.dex": b"dex",
+                "assets/stable.bundle": b"bundle",
+                f"assets/yoo/GamePackage/ui_{'a' * 32}.bundle": b"old-bundle",
+            },
+            age=120,
+        ),
     )
     run(h, job)
     # other-game 构建 ID 用于跨项目拒绝：直接初始化到另一个项目，不授予 viewer。
@@ -52,6 +62,9 @@ def test_real_browser_flows(pipeline: Harness):
         {
             path: b"a" * 100,
             "classes.dex": b"dex",
+            "assets/stable.bundle": b"bundle",
+            "assets/custom-packed": b"UnityFS\0bundle",
+            f"assets/yoo/GamePackage/ui_{'b' * 32}.bundle": b"new-bundle-and-content",
             "kotlin/kotlin.kotlin_builtins": b"kotlin",
             "lib/arm64-v8a/native.so": b"native",
             **{f"assets/page-{index:02}.bin": b"x" for index in range(30)},

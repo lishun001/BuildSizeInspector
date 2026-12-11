@@ -2,6 +2,13 @@
 
 更新日期：2026-12-11，Asia/Shanghai。
 
+## Unity 资源展示内置 AssetBundle 差异
+
+- 版本对比新增 Bundle 差异表，支持 YooAsset 和自定义 AssetBundle，按实际 APK 压缩字节展示。Player 与 Bundle 列表只展示变化条目。构建清单以包内路径和内容 SHA-256 核验，两端具备清单时可查看源资源的进出变化。历史报告可使用现有 APK 路径比较已识别的 Bundle。
+- `make test-postgres-container` 共 202 项通过，覆盖历史路径识别、哈希命名配对、自定义文件头和加密包清单、忽略未变化条目、权限与分页。格式检查、类型检查、前端构建和跟踪文件副本的协议校验通过。
+- `make unity-validate` 通过 8 项 EditMode 测试，并构建两份真实 Android APK。两种 Bundle 清单的路径与 SHA-256 均匹配 APK，内容变化可被索引。另只读核对了 GemCrew 本机 YooAsset 2.1.3 的 271 条报告记录与对应产物文件。变更已在本地验证，真实 Jenkins 上报尚未验证。
+- GemCrew 本地 `feature_package_1.1.0` 已同步嵌入式导出器，与最新 Jenkins #75 同分支。用独立 Android 构建的实际回调报告验证现有 `unity-report-handoff.py` 可校验回执并读取新字段。线上 Bundle 比较端点尚未上线，GemCrew 的同步改动在本地。
+
 ## 版本对比移除独立文件差异标签
 
 - 版本对比保留增长来源、Unity 资源、配置差异和原因与证据。APK 文件差异可从增长来源按区域展开，旧 `tab=files` 比较链接显示增长来源。

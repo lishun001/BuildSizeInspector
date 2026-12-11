@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from buildsize.analyzers.unity_report import preview_settings
 from buildsize.api.builds import comparison_access
 from buildsize.api.dependencies import DB, Auth
+from buildsize.comparison.bundles import match_bundle_changes
 from buildsize.db.models import (
     AnalysisRevision,
     AssetImporterRow,
@@ -21,6 +22,7 @@ from buildsize.db.models import (
 )
 from buildsize.domain.errors import BuildSizeError
 from buildsize.services.builds import authorized_build
+from buildsize.services.bundles import bundle_files, registered_paths
 
 router = APIRouter(prefix="/api/v1")
 
@@ -338,3 +340,65 @@ def unity_changes(
         None,
         "delta",
     )
+
+
+@router.get("/comparisons/{comparison_id}/asset-bundle-changes")
+def asset_bundle_changes(
+    comparison_id: uuid.UUID,
+    actor: Auth,
+    db: DB,
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> dict[str, Any]:
+    comparison = comparison_access(db, actor, comparison_id)
+    if comparison.status == "NO_BASELINE":
+        return {"state": "NO_BASELINE", "items": [], "next_offset": None}
+    if comparison.status != "COMPARED":
+        raise BuildSizeError("ANALYSIS_NOT_AVAILABLE", "Bundle 比较尚未可用")
+    base = db.get(AnalysisRevision, comparison.base_revision_id)
+    target = db.get(AnalysisRevision, comparison.target_revision_id)
+    if (
+        base is None
+        or target is None
+        or any(revision.status not in {"READY", "PARTIAL"} for revision in (base, target))
+    ):
+        raise BuildSizeError("ANALYSIS_NOT_AVAILABLE", "指定分析修订不可用")
+
+    known_paths = registered_paths(base) | registered_paths(target)
+    old_bundles = bundle_files(db, base, known_paths)
+    new_bundles = bundle_files(db, target, known_paths)
+    if not old_bundles and not new_bundles:
+        return {"state": "NO_BUNDLES", "items": [], "next_offset": None}
+    changes = match_bundle_changes(old_bundles, new_bundles)
+    changes.sort(key=lambda change: (-abs(change.delta_bytes), change.bundle.path))
+    items = []
+    for change in changes[offset : offset + limit]:
+        old, new = change.old, change.new
+        bundle = change.bundle
+        added, removed = change.added_assets, change.removed_assets
+        items.append(
+            {
+                "key": old.path if old else bundle.path,
+                "name": bundle.name,
+                "source": bundle.source,
+                "status": change.status,
+                "old_path": old.path if old else None,
+                "new_path": new.path if new else None,
+                "old_bytes": old.compressed_bytes if old else 0,
+                "new_bytes": new.compressed_bytes if new else 0,
+                "delta_bytes": change.delta_bytes,
+                "assets": {
+                    "added_count": len(added),
+                    "removed_count": len(removed),
+                    "added_paths": added[:50],
+                    "removed_paths": removed[:50],
+                }
+                if added is not None and removed is not None
+                else None,
+            }
+        )
+    return {
+        "state": "COMPARED",
+        "items": items,
+        "next_offset": offset + limit if len(changes) > offset + limit else None,
+    }

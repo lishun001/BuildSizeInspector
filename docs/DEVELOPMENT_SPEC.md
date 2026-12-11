@@ -728,23 +728,15 @@ P0 至少实现一个经真实 Unity 6 APK 验证的直接路径适配；其余�
 
 这些是各自数据层的覆盖率，不是“解释了多少 APK 压缩增长”。生成资源未知时，仍保留其数量和大小，不删除后显示 100% 覆盖。
 
-### 10.5 YooAsset P1 适配边界
+### 10.5 YooAsset 与自定义 AssetBundle
 
-YooAsset 官方构建报告可展示资源、资源包及关系；构建输出包含版本化的 `.report` 等文件。[R15] 但本项目不假定不同 YooAsset 版本 JSON 字段恒定。
+版本对比的“Unity 资源”包含 Player 资源差异和 APK 内的 AssetBundle 差异。两张表均跳过未变条目。Player 表使用 `packed_bytes`，Bundle 表使用 APK 条目压缩字节。
 
-实际开发时先获取项目使用的 YooAsset 版本与一份真实报告夹具，再实现对应 Adapter。输出统一模型：
+APK 分析器识别 Unity Bundle 文件头。历史修订可按 APK 路径和常见 Bundle 后缀识别。比较先匹配完整 APK 路径，再匹配同目录下唯一的构建名。YooAsset 带文件哈希的命名使用去掉哈希后的名称作候选，多个候选按增删显示。
 
-```text
-package_name, package_version, bundle_logical_id, physical_filename
-bundle_hash, bundle_bytes, compression
-source_assets[], dependencies[]
-delivery_scope: builtin | remote | unknown
-apk_entry_mapping
-```
+Unity 报告可附 `asset_bundles` 清单。YooAsset 2.1 使用内置包的版本标记匹配同版本报告，自定义构建可登记其源资源路径。平台仅接受与最终 APK 完整路径和内容 SHA-256 一致的清单，APK 内不存在的远程产物不计入比较。
 
-只统计确实内置进 APK 的 Bundle 对 APK 的贡献。远程 CDN 文件变化另列，不能计入 APK 增量。文件名含内容哈希时需要稳定逻辑身份，不把所有 Bundle 更新误判成完整删除重建。
-
-P0 UI 不显示没有数据来源的 Bundle 内部“精确资源占用”。
+报告可以提供源资源新增、移出证据。清单不足时显示缺失，单个源资源的 APK 压缩体积没有数据则不估算。新 APK 可凭文件头识别无固定后缀的自定义 Bundle。加密且无可识别文件名的包需要提供清单。
 
 ---
 
@@ -1121,7 +1113,7 @@ M0 工程与合同
 
 | 阶段 | 内容 | 前置条件 |
 |---|---|---|
-| P1 | YooAsset 指定版本适配 | 真实构建报告样本与项目版本 |
+| P1 | 扩展 YooAsset 其他报告版本 | 真实构建报告样本与项目版本 |
 | P1 | S3 直传/分片续传 | LocalBlobStorage 接口稳定、上传瓶颈已测量 |
 | P1 | ELF/DEX 更细拆解 | 工具链版本固定、合法样本和映射证据 |
 | P1 | 通知与显式严格门禁 | advisory 稳定，失败策略经项目确认 |

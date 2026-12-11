@@ -27,5 +27,18 @@ export interface BuildSizeUnityReportV1 {
     role: string;
     bytes: number;
   }[];
+  /**
+   * @maxItems 10000
+   */
+  asset_bundles?: {
+    source: 'yooasset' | 'custom';
+    name: string;
+    apk_path: string;
+    content_sha256: string;
+    /**
+     * @maxItems 100000
+     */
+    asset_paths: string[];
+  }[];
   warnings: string[];
 }

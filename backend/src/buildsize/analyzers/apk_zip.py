@@ -25,8 +25,10 @@ from buildsize.domain.apk import (
 from buildsize.domain.contracts import SAFE_INTEGER
 from buildsize.domain.errors import BuildSizeError
 
-PARSER_VERSION = "apk-zip-1"
+PARSER_VERSION = "apk-zip-2"
 CHUNK = 1024 * 1024
+ASSET_BUNDLE_HEADERS = (b"UnityFS\0", b"UnityRaw\0", b"UnityWeb\0", b"UnityArchive\0")
+ASSET_BUNDLE_HEADER_BYTES = max(map(len, ASSET_BUNDLE_HEADERS))
 
 
 @dataclass(frozen=True)
@@ -237,16 +239,21 @@ def _local_data(stream: BinaryIO, info: zipfile.ZipInfo, cd_start: int) -> tuple
     return start, end
 
 
-def _content(stream: BinaryIO, info: zipfile.ZipInfo, start: int, budget: _Budget) -> str:
+def _content(
+    stream: BinaryIO, info: zipfile.ZipInfo, start: int, budget: _Budget
+) -> tuple[str, bool]:
     stream.seek(start)
     remaining = info.compress_size
     digest = hashlib.sha256()
     crc = 0
     actual = 0
+    header = bytearray()
     decoder = zlib.decompressobj(-15) if info.compress_type == zipfile.ZIP_DEFLATED else None
 
     def consume(data: bytes) -> None:
         nonlocal actual, crc
+        if len(header) < ASSET_BUNDLE_HEADER_BYTES:
+            header.extend(data[: ASSET_BUNDLE_HEADER_BYTES - len(header)])
         actual += len(data)
         budget.add(len(data), actual)
         digest.update(data)
@@ -276,7 +283,7 @@ def _content(stream: BinaryIO, info: zipfile.ZipInfo, start: int, budget: _Budge
         raise _invalid("实际解压长度与 ZIP 声明不一致")
     if crc != info.CRC:
         raise BuildSizeError("ZIP_CRC_MISMATCH", "ZIP 条目 CRC 校验失败")
-    return digest.hexdigest()
+    return digest.hexdigest(), header.startswith(ASSET_BUNDLE_HEADERS)
 
 
 def analyze_apk(
@@ -338,8 +345,11 @@ def analyze_apk(
                         raise BuildSizeError("ZIP_OVERLAPPING_ENTRIES", "ZIP 条目范围重叠")
                     previous_end = end
                 entries: list[ApkEntry] = []
+                asset_bundle_paths: list[str] = []
                 for index, (info, normalized, start, _) in enumerate(prepared):
-                    content_hash = _content(stream, info, start, budget)
+                    content_hash, is_bundle = _content(stream, info, start, budget)
+                    if is_bundle and not info.is_dir():
+                        asset_bundle_paths.append(normalized)
                     category, abi = classifier.classify(normalized, info.is_dir())
                     entries.append(
                         ApkEntry(
@@ -418,6 +428,7 @@ def analyze_apk(
                     if len(group) > 1
                 ),
                 tuple(warnings),
+                tuple(asset_bundle_paths),
             )
     except BuildSizeError:
         raise

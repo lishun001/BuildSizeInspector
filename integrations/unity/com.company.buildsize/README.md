@@ -40,6 +40,19 @@ BUILDSIZE_IMPORTER_COLLECTION=true
 
 报告导出后，由 Jenkins Shell 读取采集回执并上报。签名完成的 APK 摘要和对应的下载直链由发布流水线提供，Worker 下载文件并校验后开始分析。[Jenkins 自动下载接入](../../jenkins/README.md)
 
+## 内置 AssetBundle
+
+GemCrew 使用的 YooAsset 2.1 默认布局可自动采集。导出器从 `Assets/StreamingAssets/yoo/<包名>/` 读取版本标记，在 `Bundles/Android/<包名>/<版本>/BuildReport_<包名>_<版本>.json` 查找同版本报告，并只登记复制到 StreamingAssets 的文件。异常会写入 Unity 报告的警告。
+
+使用自定义 AssetBundle 构建时，服务器可以从 APK 的包名或 Unity 文件头识别文件。若要查看包内源资源的进出，在同一次 Editor 执行中成功构建并复制到 StreamingAssets 后、调用 Player 构建前，登记每个包的最终相对路径、稳定名称与构建清单。例如：
+
+```csharp
+BuildSize.Editor.AssetBundleReports.RegisterCustomBundle(
+    "bundles/ui", "ui", buildMap[0].assetNames);
+```
+
+示例适用于 `Assets/StreamingAssets/bundles/ui`。传入实际构建所使用的资产列表，含依赖的完整清单可直接传入。使用现有 `BUILDSIZE_RUN_ID` 即可关联本次采集回执。加密文件可通过该方式登记，Worker 按最终 APK 路径和内容 SHA-256 核对。先更新服务，再更新 Unity 导出器，原 Jenkins 上报流程可继续上传同一 `unity-report.json`。
+
 每个 JSON 临时写完后原子替换，单文件限制 64 MiB，最多 10,000 容器/100,000 记录、50,000 Importer。达到记录上限写 BUILDSIZE_TRUNCATED warning；后端不会将截断报告当作完整资源比较。超出输出大小则采集失败，完成回执不生成。
 
 单个 Importer 失败不影响其余资源。源文件/.meta SHA 是可选项，文件不可读、不存在或超过 64 MiB 时保持 null；dependency_hash 是 Unity 依赖导入哈希，不能当作源文件 SHA。Automatic 纹理格式保持原值，不推断实际平台编码。

@@ -35,6 +35,7 @@ class Layers:
     snapshot: UnitySnapshot | None
     importer_rows: tuple[dict[str, Any], ...]
     summary: dict[str, Any]
+    asset_bundles: tuple[dict[str, Any], ...] = ()
 
 
 def read_layers(db: Session, storage: BlobStorage, build: Build, apk: ApkSnapshot) -> Layers:
@@ -75,7 +76,8 @@ def read_layers(db: Session, storage: BlobStorage, build: Build, apk: ApkSnapsho
             None, importer_rows, {"state": absent("unity_report"), "importers": importer_summary}
         )
     try:
-        snapshot = parse_unity(UnityReport.model_validate(values["unity_report"]), apk, importers)
+        report = UnityReport.model_validate(values["unity_report"])
+        snapshot = parse_unity(report, apk, importers)
     except (BuildSizeError, ValidationError):
         importer_rows, importer_summary = parse_importers(importers)
         return Layers(
@@ -85,7 +87,21 @@ def read_layers(db: Session, storage: BlobStorage, build: Build, apk: ApkSnapsho
         )
     if importers is None:
         snapshot.summary["importers"]["state"] = absent("asset_importers")
-    return Layers(snapshot, snapshot.importer_rows, snapshot.summary)
+    indexed = (
+        {
+            entry.normalized_path: entry.content_sha256
+            for entry in apk.entries
+            if not entry.is_directory
+        }
+        if report.asset_bundles
+        else {}
+    )
+    bundles = tuple(
+        item.model_dump()
+        for item in report.asset_bundles
+        if indexed.get(item.apk_path) == item.content_sha256
+    )
+    return Layers(snapshot, snapshot.importer_rows, snapshot.summary, bundles)
 
 
 def _store(db: Session, model: type[Entity], rows: list[dict[str, Any]]) -> None:

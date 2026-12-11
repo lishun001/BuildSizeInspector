@@ -64,6 +64,7 @@ API 前缀为 `/api/v1`，交互式合同见运行服务的 `/docs` 和 `/openap
 - GET /builds/{id}/asset-importers：成功/失败、已定义设置、各类哈希、unsupported_fields 与原始 Pointer；未知扩展完整保留于产物。
 - GET /comparisons/{id}/changes?layer=unity_asset 或 asset_importer：独立差异；默认 APK 层行为保持不变。
 - GET /comparisons/{id}/unity-changes?kind=asset 或 importer：相同的 Unity 专用分页入口。
+- GET /comparisons/{id}/asset-bundle-changes：指定比较的包内 Bundle 差异，按压缩增量绝对值排序，支持 limit/offset。返回两端 APK 路径、压缩大小和变化状态，仅双方存在可用清单时比较同一 Bundle 的资源成员。资源进出预览每侧最多 50 条并保留总数，清单缺失返回 null。无基线返回 `NO_BASELINE`，无可识别 Bundle 返回 `NO_BUNDLES`。
 
 构建查询均支持 revision_id 固定不可变修订。Unity packed 指标为 unity_packed_bytes，additive_to_apk=false；Importer 设置差异 metric=none，大小为 null。原始 JSON SHA 随查询返回，Pointer 以实际数组位置定位，不等于报告自带索引。
 

@@ -1,5 +1,6 @@
 import json
 import uuid
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,97 @@ def reports(path="Assets/A.png", size=100, format="ASTC_6x6"):
     importers["assets"][0]["source_path"] = path
     importers["assets"][0]["settings"]["android"]["format"] = format
     return {"unity_report": report, "asset_importers": importers}
+
+
+def test_asset_bundle_changes_include_yoo_custom_and_only_differences(pipeline: Harness) -> None:
+    h = pipeline
+    old_yoo = f"assets/yoo/GamePackage/ui_{'a' * 32}.bundle"
+    new_yoo = f"assets/yoo/GamePackage/ui_{'b' * 32}.bundle"
+    extensionless = "assets/independent"
+    encrypted = "assets/custom/ciphertext"
+    unchanged = "assets/steady.bundle"
+    forged = "assets/wrong-report"
+
+    old_entries = {
+        old_yoo: b"yoo-old",
+        extensionless: b"UnityFS\0a",
+        encrypted: b"x",
+        unchanged: b"shared",
+    }
+    new_entries = {
+        new_yoo: b"yoo-newer",
+        extensionless: b"UnityFS\0bc",
+        encrypted: b"xy",
+        unchanged: b"shared",
+        forged: b"file",
+    }
+    ids = []
+    for index, (yoo_path, entries) in enumerate(((old_yoo, old_entries), (new_yoo, new_entries))):
+        payloads = reports()
+        asset_paths = ["Assets/Kept.png", "Assets/New.png" if index else "Assets/Old.png"]
+        payloads["unity_report"]["asset_bundles"] = [
+            {
+                "source": source,
+                "name": name,
+                "apk_path": path,
+                "content_sha256": sha256(entries.get(path, b"invalid")).hexdigest(),
+                "asset_paths": paths,
+            }
+            for source, name, path, paths in (
+                ("yooasset", "ui.bundle", yoo_path, asset_paths),
+                ("custom", "custom-encrypted", encrypted, []),
+                ("custom", "remote-only", "assets/remote", ["Assets/Remote.png"]),
+            )
+        ]
+        if index:
+            payloads["unity_report"]["asset_bundles"].append(
+                {
+                    "source": "custom",
+                    "name": "invalid",
+                    "apk_path": forged,
+                    "content_sha256": "0" * 64,
+                    "asset_paths": ["Assets/False.png"],
+                }
+            )
+        build, job = submit(
+            h, *submission(str(index), entries, age=120 - 60 * index, reports=payloads)
+        )
+        run(h, job)
+        ids.append(build)
+
+    initial = result(h, ids[0])["result"]["comparison_id"]
+    page = f"/api/v1/comparisons/{initial}/asset-bundle-changes"
+    assert h.client.get(page, headers=h.headers).json() == {
+        "state": "NO_BASELINE",
+        "items": [],
+        "next_offset": None,
+    }
+    target = result(h, ids[1])
+    assert "asset_bundles" not in target["result"]
+    comparison = target["result"]["comparison_id"]
+    page = f"/api/v1/comparisons/{comparison}/asset-bundle-changes"
+    assert h.client.get(page, headers=h.other_headers).status_code == 404
+    response = h.client.get(page, headers=h.headers).json()
+    assert response["state"] == "COMPARED"
+    assert {item["new_path"] for item in response["items"]} == {new_yoo, extensionless, encrypted}
+    items = {row["new_path"]: row for row in response["items"]}
+    assert items[new_yoo]["old_path"] == old_yoo
+    assert items[new_yoo]["delta_bytes"] == 2
+    assert items[new_yoo]["status"] == "MODIFIED"
+    assert items[new_yoo]["source"] == "yooasset"
+    assert items[new_yoo]["assets"] == {
+        "added_count": 1,
+        "removed_count": 1,
+        "added_paths": ["Assets/New.png"],
+        "removed_paths": ["Assets/Old.png"],
+    }
+    assert items[extensionless]["assets"] is None
+    assert items[encrypted]["assets"]["removed_count"] == 0
+    paged = h.client.get(page, params={"limit": 1}, headers=h.headers).json()
+    assert paged == {"state": "COMPARED", "items": [items[new_yoo]], "next_offset": 1}
+    assert not h.client.get(
+        f"/api/v1/comparisons/{comparison}/changes?layer=unity_asset", headers=h.headers
+    ).json()["items"]
 
 
 def test_unity_ready_and_evidence_preserve_all_rows(pipeline: Harness) -> None:

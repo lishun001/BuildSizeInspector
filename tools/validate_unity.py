@@ -1,12 +1,14 @@
 """在仓库专属验证工程运行真实 Unity 测试/构建，不访问用户游戏工程。"""
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
@@ -203,6 +205,15 @@ def main() -> int:
                     or not (evidence / label / "capture-complete.json").is_file()
                 ):
                     raise RuntimeError("构建没有生成完整 APK/采集回执")
+                fixture = evidence / label
+                bundles = json.loads((fixture / "unity-report.json").read_text())["asset_bundles"]
+                if {row["source"] for row in bundles} != {"yooasset", "custom"}:
+                    raise RuntimeError("收集到的 Bundle 报告没有覆盖 YooAsset 和自定义构建")
+                with zipfile.ZipFile(fixture / "fixture.apk") as apk:
+                    for row in bundles:
+                        digest = hashlib.sha256(apk.read(row["apk_path"])).hexdigest()
+                        if digest != row["content_sha256"] or not row["asset_paths"]:
+                            raise RuntimeError("Bundle 清单与实际 APK 不一致")
             (WORK / "current-evidence.txt").write_text(str(evidence))
             summary["evidence"] = str(evidence)
         (WORK / "validation.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))

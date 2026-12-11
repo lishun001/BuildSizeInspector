@@ -219,7 +219,7 @@ def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]
                     data = {
                         k: v
                         for k, v in data.items()
-                        if k not in {"directories", "duplicate_content"}
+                        if k not in {"directories", "duplicate_content", "asset_bundle_paths"}
                     }
             elif key.startswith("build_meta:/settings/"):
                 field = key.removeprefix("build_meta:/settings/")

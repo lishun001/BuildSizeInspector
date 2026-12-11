@@ -62,6 +62,7 @@ public static class BuildSizeValidation
             Environment.SetEnvironmentVariable("BUILDSIZE_RUN_ID", runId);
             Environment.SetEnvironmentVariable("BUILDSIZE_REPORT_DIR", directory);
             Environment.SetEnvironmentVariable("BUILDSIZE_EXPORT_MODE", iteration == 0 ? "explicit" : "callback");
+            PrepareBundleFixture(runId);
             PlayerSettings.Android.bundleVersionCode = iteration + 1;
             var options = new BuildPlayerOptions { scenes = new[] { ScenePath }, target = BuildTarget.Android,
                 locationPathName = Path.Combine(directory, "fixture.apk"), options = BuildOptions.None };
@@ -85,5 +86,43 @@ public static class BuildSizeValidation
         }
         AssetDatabase.Refresh();
         UnityEngine.Debug.Log("BuildSize real Android validation completed; texture GUID=" + guid);
+    }
+
+    static void PrepareBundleFixture(string runId)
+    {
+        const string bundleName = "fixture.bundle";
+        const string packageName = "BuildSizeFixture";
+        string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+        string output = Path.Combine(projectRoot, "Library", "BuildSizeBundleFixture");
+        Directory.CreateDirectory(output);
+        var map = new[] { new AssetBundleBuild { assetBundleName = bundleName, assetNames = new[] { TexturePath } } };
+        if (!BuildPipeline.BuildAssetBundles(output, map, BuildAssetBundleOptions.ForceRebuildAssetBundle, BuildTarget.Android))
+            throw new InvalidOperationException("真实 AssetBundle 构建失败");
+
+        string custom = Path.Combine(Application.streamingAssetsPath, "buildsize-fixture");
+        string yoo = Path.Combine(Application.streamingAssetsPath, "yoo", packageName);
+        Directory.CreateDirectory(custom);
+        Directory.CreateDirectory(yoo);
+        string file = Path.Combine(output, bundleName);
+        File.Copy(file, Path.Combine(custom, bundleName), true);
+        File.Copy(file, Path.Combine(yoo, bundleName), true);
+        if (!AssetBundleReports.RegisterCustomBundle("buildsize-fixture/" + bundleName, bundleName, map[0].assetNames))
+            throw new InvalidOperationException("自定义 Bundle 清单登记失败");
+        File.WriteAllText(Path.Combine(yoo, $"PackageManifest_{packageName}.version"), runId);
+
+        // 用真实 Bundle 文件和 YooAsset 2.1 的最小报告结构验证导出匹配。
+        string reportDir = Path.Combine(projectRoot, "Bundles", "Android", packageName, runId);
+        Directory.CreateDirectory(reportDir);
+        var report = new System.Collections.Generic.Dictionary<string, object>
+        {
+            {"Summary", new System.Collections.Generic.Dictionary<string, object>
+                {{"YooVersion", "2.1.3"}, {"BuildPackageName", packageName}, {"BuildPackageVersion", runId}}},
+            {"BundleInfos", new[] {new System.Collections.Generic.Dictionary<string, object>
+                {{"BundleName", bundleName}, {"FileName", bundleName}, {"FileSize", new FileInfo(file).Length},
+                 {"AllBuiltinAssets", map[0].assetNames}}}},
+        };
+        BoundedJson.Commit(BoundedJson.WriteTemporary(reportDir, report),
+            Path.Combine(reportDir, $"BuildReport_{packageName}_{runId}.json"));
+        AssetDatabase.Refresh();
     }
 }

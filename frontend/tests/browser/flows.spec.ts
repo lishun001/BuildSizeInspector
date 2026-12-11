@@ -169,6 +169,16 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(
     page.getByRole("row", { name: /classes\.dex 未变/ }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "Unity 资源", exact: true }).click();
+  await expect(
+    page.getByText("AssetBundle 差异", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("ui.bundle", { exact: true })).toBeVisible();
+  await expect(page.getByText("YooAsset", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("assets/custom-packed", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("stable.bundle", { exact: true })).toHaveCount(0);
   await page.getByRole("tab", { name: "原因与证据", exact: true }).click();
   await expect(
     page.getByText("数据层或来源证据不完整", { exact: true }),

@@ -78,6 +78,7 @@ def summary_view(summary: dict[str, Any] | None) -> dict[str, Any] | None:
     if summary is None:
         return None
     value = dict(summary)
+    value.pop("asset_bundles", None)
     if "unity" in value:
         unity = dict(value["unity"])
         if "warnings" in unity:
@@ -96,7 +97,7 @@ def summary_view(summary: dict[str, Any] | None) -> dict[str, Any] | None:
         value["config_changes"] = preview
     if "apk" in value:
         apk = dict(value["apk"])
-        for key in ("directories", "duplicate_content"):
+        for key in ("directories", "duplicate_content", "asset_bundle_paths"):
             rows = apk.pop(key, [])
             apk[key + "_count"] = len(rows)
         warnings = apk.get("warnings", [])

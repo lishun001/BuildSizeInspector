@@ -37,6 +37,7 @@ import {
   useData,
 } from "./components";
 import type {
+  AssetBundleChange,
   Build,
   Change,
   Comparison,
@@ -1123,6 +1124,141 @@ const findingTypeLabels: Record<string, string> = {
   UNITY_VERSION_CHANGED: "Unity 版本变化",
 };
 
+function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
+  const [offset, setOffset] = useState(0);
+  const page = useData<Page<AssetBundleChange> & { state: string }>(
+    `/comparisons/${comparisonId}/asset-bundle-changes?limit=25&offset=${offset}`,
+  );
+  return (
+    <Card title="AssetBundle 差异">
+      <p className="muted">
+        按 APK 压缩大小比较 YooAsset 和其他
+        AssetBundle。展开可看构建报告记录的资源进出包。
+      </p>
+      {page.loading ? (
+        <Loading />
+      ) : page.error ? (
+        <ErrorBox error={page.error} />
+      ) : page.data?.items.length ? (
+        <>
+          <Table<AssetBundleChange>
+            rowKey="key"
+            pagination={false}
+            dataSource={page.data.items}
+            scroll={{ x: 760 }}
+            expandable={{
+              rowExpandable: ({ assets }) =>
+                Boolean(assets?.added_count || assets?.removed_count),
+              expandedRowRender: ({ assets }) =>
+                assets && (
+                  <Space wrap align="start">
+                    {(["added", "removed"] as const).map((kind) => {
+                      const paths = assets[`${kind}_paths`];
+                      const count = assets[`${kind}_count`];
+                      return (
+                        count > 0 && (
+                          <div key={kind}>
+                            <strong>
+                              {kind === "added" ? "新增资源" : "移出资源"}{" "}
+                              {count} 项
+                            </strong>
+                            <ul>
+                              {paths.map((path) => (
+                                <li key={path}>
+                                  <code>{path}</code>
+                                </li>
+                              ))}
+                            </ul>
+                            {count > paths.length && (
+                              <p className="muted">
+                                显示前 {paths.length} 项，完整清单见构建报告。
+                              </p>
+                            )}
+                          </div>
+                        )
+                      );
+                    })}
+                  </Space>
+                ),
+            }}
+            columns={[
+              {
+                title: "Bundle",
+                render: (_, row) => (
+                  <>
+                    <strong>{row.name}</strong>
+                    {row.old_path &&
+                      row.new_path &&
+                      row.old_path !== row.new_path && (
+                        <div className="muted">
+                          基线 <code>{row.old_path}</code>
+                        </div>
+                      )}
+                    <div>
+                      <code>{row.new_path || row.old_path}</code>
+                    </div>
+                  </>
+                ),
+              },
+              {
+                title: "来源",
+                render: (_, row) =>
+                  row.source === "yooasset" ? "YooAsset" : "AssetBundle",
+              },
+              {
+                title: "状态",
+                render: (_, row) =>
+                  ({
+                    ADDED: "新增",
+                    REMOVED: "移除",
+                    MODIFIED: "变更",
+                    PACKAGING_CHANGED: "压缩变化",
+                  })[row.status] ?? row.status,
+              },
+              ...(
+                [
+                  ["old_bytes", "基线压缩"],
+                  ["new_bytes", "目标压缩"],
+                  ["delta_bytes", "压缩增量"],
+                ] as const
+              ).map(([dataIndex, title]) => ({
+                title,
+                dataIndex,
+                align: "right" as const,
+                render: (value: number) => (
+                  <Bytes value={value} delta={dataIndex === "delta_bytes"} />
+                ),
+              })),
+              {
+                title: "包内资源清单",
+                render: (_, { assets }) =>
+                  assets
+                    ? `新增 ${assets.added_count} / 移出 ${assets.removed_count}`
+                    : "清单缺失",
+              },
+            ]}
+          />
+          <Pager
+            offset={offset}
+            next={page.data.next_offset}
+            onChange={setOffset}
+          />
+        </>
+      ) : (
+        <Blank
+          text={
+            page.data?.state === "NO_BASELINE"
+              ? "无基线，无法比较 AssetBundle"
+              : page.data?.state === "NO_BUNDLES"
+                ? "两次构建的 APK 中未识别到 AssetBundle"
+                : "AssetBundle 没有差异"
+          }
+        />
+      )}
+    </Card>
+  );
+}
+
 function ComparisonPage() {
   const { id } = useParams();
   const { params, change, offset } = useFilters();
@@ -1149,7 +1285,7 @@ function ComparisonPage() {
       ? `/projects/${target.data.metadata.project_key}`
       : null,
   );
-  const query = `limit=25&offset=${offset}&q=${encodeURIComponent(q)}&sort=${params.get("sort") || "delta"}${params.get("status") ? "&status=" + encodeURIComponent(params.get("status")!) : ""}`;
+  const query = `limit=25&offset=${offset}&q=${encodeURIComponent(q)}&sort=${params.get("sort") || "delta"}`;
   const unity = useData<Page<UnityChange>>(
     tab === "unity"
       ? `/comparisons/${id}/changes?layer=unity_asset&${query}`
@@ -1318,92 +1454,112 @@ function ComparisonPage() {
             key: "unity",
             label: "Unity 资源",
             children: (
-              <Card>
-                <Alert
-                  type="info"
-                  title="独立 Unity packed 指标，不代表 APK 压缩贡献。"
-                />
-                <p>
-                  资源层状态：
-                  <Status value={result.unity?.status || "unavailable"} />
-                  ；Importer：
-                  <Status
-                    value={
-                      result.unity?.importer_comparison_status || "unavailable"
-                    }
-                  />
-                </p>
-                <h3>
-                  Unity packed 总变化{" "}
-                  <Bytes value={result.unity?.delta_packed_bytes} delta />
-                </h3>
-                {unity.loading ? (
-                  <Loading />
-                ) : unity.error ? (
-                  <ErrorBox error={unity.error} />
-                ) : (
-                  <Table
-                    rowKey="group_key"
-                    pagination={false}
-                    dataSource={unity.data?.items}
-                    columns={[
-                      {
-                        title: "资源路径",
-                        render: (_: unknown, row: UnityChange) => {
-                          const paths = row.new_paths.length
-                            ? row.new_paths
-                            : row.old_paths;
-                          return (
-                            <div>
-                              {paths.length
-                                ? paths.map((path) => (
-                                    <div key={path}>{path}</div>
-                                  ))
-                                : "未记录源路径"}
-                              {row.renamed && row.old_paths.length > 0 && (
-                                <div className="muted">
-                                  原路径 {row.old_paths.join("、")}
-                                </div>
-                              )}
-                              {row.asset_type && (
-                                <div className="muted">{row.asset_type}</div>
-                              )}
-                            </div>
-                          );
-                        },
-                      },
-                      {
-                        title: "源 GUID",
-                        dataIndex: "source_guid",
-                        render: (v: string | null) => v || "无源 GUID",
-                      },
-                      { title: "状态", dataIndex: "status" },
-                      ...(
-                        [
-                          "old_packed_bytes",
-                          "new_packed_bytes",
-                          "delta_packed_bytes",
-                        ] as const
-                      ).map((k) => ({
-                        title: {
-                          old_packed_bytes: "旧 packed",
-                          new_packed_bytes: "新 packed",
-                          delta_packed_bytes: "packed 增量",
-                        }[k],
-                        dataIndex: k,
-                        render: (v: number | null) => (
-                          <Bytes value={v} delta={k === "delta_packed_bytes"} />
-                        ),
-                      })),
-                    ]}
+              <>
+                {tab === "unity" && (
+                  <AssetBundleChanges
+                    key={c.comparison_id}
+                    comparisonId={c.comparison_id}
                   />
                 )}
-                <Pager
-                  offset={offset}
-                  next={unity.data?.next_offset}
-                  onChange={(n) => change({ offset: String(n) })}
-                />
-              </Card>
+                <Card title="Unity Player 资源差异">
+                  <Alert
+                    type="info"
+                    title="独立 Unity packed 指标，不代表 APK 压缩贡献。"
+                  />
+                  <p>
+                    资源层状态：
+                    <Status value={result.unity?.status || "unavailable"} />
+                    ；Importer：
+                    <Status
+                      value={
+                        result.unity?.importer_comparison_status ||
+                        "unavailable"
+                      }
+                    />
+                  </p>
+                  <h3>
+                    Unity packed 总变化{" "}
+                    <Bytes value={result.unity?.delta_packed_bytes} delta />
+                  </h3>
+                  {unity.loading ? (
+                    <Loading />
+                  ) : unity.error ? (
+                    <ErrorBox error={unity.error} />
+                  ) : unity.data && !unity.data.items.length ? (
+                    <Blank
+                      text={
+                        result.unity?.status === "NO_BASELINE"
+                          ? "无基线，无法比较 Unity Player 资源"
+                          : "Unity Player 资源没有差异"
+                      }
+                    />
+                  ) : (
+                    <Table
+                      rowKey="group_key"
+                      pagination={false}
+                      dataSource={unity.data?.items}
+                      columns={[
+                        {
+                          title: "资源路径",
+                          render: (_: unknown, row: UnityChange) => {
+                            const paths = row.new_paths.length
+                              ? row.new_paths
+                              : row.old_paths;
+                            return (
+                              <div>
+                                {paths.length
+                                  ? paths.map((path) => (
+                                      <div key={path}>{path}</div>
+                                    ))
+                                  : "未记录源路径"}
+                                {row.renamed && row.old_paths.length > 0 && (
+                                  <div className="muted">
+                                    原路径 {row.old_paths.join("、")}
+                                  </div>
+                                )}
+                                {row.asset_type && (
+                                  <div className="muted">{row.asset_type}</div>
+                                )}
+                              </div>
+                            );
+                          },
+                        },
+                        {
+                          title: "源 GUID",
+                          dataIndex: "source_guid",
+                          render: (v: string | null) => v || "无源 GUID",
+                        },
+                        { title: "状态", dataIndex: "status" },
+                        ...(
+                          [
+                            "old_packed_bytes",
+                            "new_packed_bytes",
+                            "delta_packed_bytes",
+                          ] as const
+                        ).map((k) => ({
+                          title: {
+                            old_packed_bytes: "旧 packed",
+                            new_packed_bytes: "新 packed",
+                            delta_packed_bytes: "packed 增量",
+                          }[k],
+                          dataIndex: k,
+                          render: (v: number | null) => (
+                            <Bytes
+                              value={v}
+                              delta={k === "delta_packed_bytes"}
+                            />
+                          ),
+                        })),
+                      ]}
+                    />
+                  )}
+                  <Pager
+                    offset={offset}
+                    next={unity.data?.next_offset}
+                    onChange={(n) => change({ offset: String(n) })}
+                  />
+                </Card>
+              </>
             ),
           },
           {

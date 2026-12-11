@@ -214,6 +214,7 @@ def snapshot_metadata(snapshot: ApkSnapshot) -> dict[str, Any]:
         "categories": [asdict(row) for row in snapshot.categories],
         "directories": [asdict(row) for row in snapshot.directories],
         "duplicate_content": [asdict(row) for row in snapshot.duplicate_content],
+        "asset_bundle_paths": list(snapshot.asset_bundle_paths),
         "warnings": list(snapshot.warnings),
     }
 
@@ -258,6 +259,7 @@ def load_snapshot(db: Session, revision: AnalysisRevision) -> ApkSnapshot:
             for row in value["duplicate_content"]
         ),
         tuple(value["warnings"]),
+        tuple(value.get("asset_bundle_paths", [])),
     )
 
 
@@ -424,6 +426,7 @@ def publish_analysis(
             "warnings": warnings,
             "metadata_verification": "declared",
             "unity": unity_summary,
+            "asset_bundles": list(layers.asset_bundles) if layers else [],
         }
         persist_findings(
             db,
