@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "format:check": "prettier --check src/App.tsx src/api.ts src/components.tsx src/main.tsx src/types.ts src/style.css vite.config.ts playwright.config.ts tests/browser/flows.spec.ts playwright.stack.config.ts tests/stack.spec.ts"
+    "format:check": "prettier --check src/App.tsx src/ProjectStorage.tsx src/api.ts src/components.tsx src/main.tsx src/types.ts src/style.css vite.config.ts playwright.config.ts tests/browser/flows.spec.ts playwright.stack.config.ts tests/stack.spec.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

@@ -75,7 +75,7 @@ curl -fsS --cacert "$SSL_CERT_FILE" "$BUILDSIZE_API_URL/api/v1/health/ready"
 2. 在 BuildSize 项目页确认 APK 已封存，并检查分析状态。`PARTIAL` 时打开数据完整性查看缺失的分析层。[状态说明](docs/DEVELOPMENT_SPEC.md)
 3. 跑第二次同分支、同任务、同兼容配置的构建，验证自动选到基线。构建详情的「Unity 资源」展示当前包的资源清单，比较页的「Unity 资源」展示两包的资源变化。
 
-确认 APK 已封存且分析结束后，可以清理 Jenkins 工作区的临时 APK。Linux 中的归档按 [保留策略](deploy/README.md#清理先计划再复核应用) 管理。
+确认 APK 已封存且分析结束后，可以清理 Jenkins 工作区的临时 APK。在项目总览点击「磁盘空间、规则与审计」可查看该项目的归档占用。管理员可[预览和清理旧 APK](deploy/README.md#清理先计划再复核应用)，保留报告和分析结果。
 
 ## 本地开发
 

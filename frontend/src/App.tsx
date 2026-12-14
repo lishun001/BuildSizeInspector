@@ -24,6 +24,7 @@ import {
   Typography,
 } from "antd";
 import { api, setCsrf } from "./api";
+import { ProjectStorage } from "./ProjectStorage";
 import {
   Blank,
   Bytes,
@@ -210,7 +211,7 @@ function ProjectPage() {
           </p>
         </div>
         <Link to={`/projects/${key}/settings`}>
-          <Button>规则与审计</Button>
+          <Button>磁盘空间、规则与审计</Button>
         </Link>
       </div>
       <dl className="stats">
@@ -431,6 +432,7 @@ function BuildPage() {
       <ErrorBox error={build.error} retry={() => setRefresh((r) => r + 1)} />
     );
   const b = build.data!;
+  const expired = b.artifacts.some((a) => a.expired_at);
   const apkDownload = b.jobs.find((job) => job.apk_download_pending);
   const apkDownloadFailed =
     b.analysis_state === "FAILED" && b.upload_state !== "SEALED";
@@ -471,6 +473,7 @@ function BuildPage() {
           <Button
             disabled={
               project.data?.role !== "admin" ||
+              expired ||
               b.upload_state !== "SEALED" ||
               ["RUNNING", "QUEUED"].includes(b.analysis_state)
             }
@@ -498,6 +501,12 @@ function BuildPage() {
         </Space>
       </div>
       {actionError && <ErrorBox error={actionError} />}
+      {expired && (
+        <Alert
+          type="info"
+          title="部分原始产物已过期，无法重新分析。已保存的分析结果和版本对比仍可查看。"
+        />
+      )}
       {b.result &&
         ["FAILED", "RUNNING", "QUEUED"].includes(b.analysis_state) && (
           <Alert
@@ -1817,13 +1826,14 @@ function SettingsPage() {
   const project = useData<Project>(`/projects/${key}`);
   const [error, setError] = useState<Error>();
   const [saved, setSaved] = useState(false);
+  const [auditTick, setAuditTick] = useState(0);
   const audit = useData<
     Page<{ id: string; action: string; actor: string; created_at: string }>
   >(
     project.data?.role === "admin"
       ? `/projects/${key}/audit?limit=25&offset=${offset}`
       : null,
-    tick,
+    tick + auditTick,
   );
   if (data.loading || project.loading) return <Loading />;
   if (data.error || project.error)
@@ -1833,7 +1843,7 @@ function SettingsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>规则与审计</h1>
+          <h1>项目设置</h1>
           <p>
             <Link to={`/projects/${key}`}>{project.data?.name}</Link> · 配置版本{" "}
             {r.version}
@@ -1858,15 +1868,23 @@ function SettingsPage() {
       {saved && (
         <Alert type="success" title="配置已保存；旧比较保留其冻结版本。" />
       )}
+      <ProjectStorage
+        key={project.data!.key}
+        project={project.data!}
+        onAudit={() => setAuditTick((n) => n + 1)}
+      />
       <Card title="保留策略（运行配置）">
         <p>
           APK：{project.data?.retention_days?.apk} 天；JSON：
           {project.data?.retention_days?.reports} 天；派生指标：
           {project.data?.retention_days?.metrics} 天。
         </p>
-        <p>{project.data?.raw_protection}</p>
+        <p>
+          按保留策略清理时，<span>{project.data?.raw_protection}</span>
+        </p>
         <p className="muted">
-          自动清理默认关闭。管理员先生成审计计划再应用；pin 不能恢复已过期文件。
+          自动清理已关闭。手动清理旧 APK 可单独设置天数。事后添加 pin
+          无法恢复已过期文件。
         </p>
       </Card>
       <Card title="advisory 阈值与基线">

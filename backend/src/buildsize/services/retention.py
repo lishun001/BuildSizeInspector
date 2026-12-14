@@ -1,6 +1,7 @@
 """默认只生成审计计划；应用前在项目锁内重算。原始文件与派生索引分开保护。"""
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -31,6 +32,12 @@ from buildsize.services.common import aware, fingerprint, now
 from buildsize.storage.local import BlobStorage, LocalBlobStorage
 
 ACTIVE = ("QUEUED", "RUNNING")
+GC_GRACE = timedelta(hours=24)
+
+
+def check_blob_key(blob: ArtifactBlob) -> None:
+    if blob.storage_key != f"{blob.project_id.hex}/{blob.sha256[:2]}/{blob.sha256}":
+        raise BuildSizeError("INVALID_STORAGE_KEY", "产物存储键与所属项目或摘要不符")
 
 
 def storage_identity(config: Config) -> str:
@@ -39,7 +46,9 @@ def storage_identity(config: Config) -> str:
     return fingerprint([str(root), info.st_dev if info else None, info.st_ino if info else None])
 
 
-def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[str, Any]:
+def plan(
+    db: Session, config: Config, project: Project, at: datetime, *, old_apk_days: int | None = None
+) -> dict[str, Any]:
     if (
         db.scalar(select(func.count()).select_from(Build).where(Build.project_id == project.id))
         or 0
@@ -48,10 +57,14 @@ def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[st
     builds = db.scalars(
         select(Build)
         .where(Build.project_id == project.id)
+        .order_by(Build.build_completed_at.desc().nulls_last(), Build.id.desc())
+        .with_for_update()
         .options(
             load_only(
                 Build.id,
                 Build.pinned,
+                Build.variant,
+                Build.build_completed_at,
                 Build.current_analysis_id,
                 Build.requested_analysis_id,
                 Build.created_at,
@@ -60,7 +73,7 @@ def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[st
             )
         )
     ).all()
-    protected = {row.id for row in builds if row.pinned or row.current_analysis_id is not None}
+    protected = {row.id for row in builds if row.pinned}
     if project.fixed_baseline_id:
         protected.add(project.fixed_baseline_id)
     protected.update(
@@ -81,8 +94,43 @@ def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[st
         select(BuildArtifact).join(Build).where(Build.project_id == project.id)
     ).all()
     by_build = {row.id: row for row in builds}
+    # 固定、pin 和执行中的任务始终保护文件。已手动过期的 APK 不再因 current 阻挡回收。
+    always_protected = protected.copy()
+    # 手动清理只放开历史构建的 APK。所有其他角色和仍有非目标引用的内容都保留。
+    apk_targets: set[uuid.UUID] | None = None
+    if old_apk_days is not None:
+        latest: dict[str, uuid.UUID] = {}
+        for row in builds:
+            if row.current_analysis_id and row.build_completed_at:
+                latest.setdefault(row.variant, row.id)
+        protected.update(latest.values())
+        candidates = {
+            row.id
+            for row in builds
+            if row.id not in protected
+            and row.current_analysis_id
+            and row.build_completed_at
+            and row.upload_state == "SEALED"
+            and aware(row.created_at) < at - timedelta(days=old_apk_days)
+        }
+        apk_targets = {
+            a.blob_id for a in artifacts if a.role == "apk" and a.build_id in candidates
+        } - {
+            a.blob_id
+            for a in artifacts
+            if a.role != "apk"
+            or (a.build_id not in candidates and a.expired_at is None)
+            or a.build_id in protected
+        }
+    else:
+        protected.update(row.id for row in builds if row.current_analysis_id)
+
     expire = []
     for artifact in artifacts:
+        if apk_targets is not None:
+            if artifact.blob_id in apk_targets and artifact.expired_at is None:
+                expire.append(str(artifact.id))
+            continue
         build = by_build[artifact.build_id]
         days = config.apk_retention_days if artifact.role == "apk" else config.report_retention_days
         if (
@@ -100,7 +148,8 @@ def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[st
     referenced = {
         row.blob_id
         for row in artifacts
-        if (row.expired_at is None and str(row.id) not in expire_set) or row.build_id in protected
+        if (row.expired_at is None and str(row.id) not in expire_set)
+        or row.build_id in always_protected
     }
     blobs = db.scalars(
         select(ArtifactBlob).where(ArtifactBlob.project_id == project.id).limit(100001)
@@ -109,6 +158,9 @@ def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[st
         raise BuildSizeError("RETENTION_LIMIT", "Blob 数超出预算，未执行截断清理")
     mark, remove, cancel = [], [], []
     for blob in blobs:
+        check_blob_key(blob)
+        if apk_targets is not None and blob.id not in apk_targets:
+            continue
         if blob.id in referenced:
             if blob.gc_marked_at is not None:
                 cancel.append(str(blob.id))
@@ -117,8 +169,44 @@ def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[st
             continue
         if blob.gc_marked_at is None:
             mark.append(str(blob.id))
-        elif aware(blob.gc_marked_at) <= at - timedelta(days=1):
+        elif aware(blob.gc_marked_at) <= at - GC_GRACE:
             remove.append(str(blob.id))
+    indices = expired_indices(db, config, project, at, builds) if apk_targets is None else []
+    uploads = [
+        str(b.id)
+        for b in builds
+        if apk_targets is None
+        and b.upload_state == "UPLOADING"
+        and b.upload_expires_at
+        and aware(b.upload_expires_at) <= at
+        and b.id not in protected
+    ]
+    payload = {
+        "schema_version": 1,
+        "project_key": project.key,
+        "as_of": at.isoformat(),
+        "policy": {
+            "storage_identity": storage_identity(config),
+            "apk_days": old_apk_days if old_apk_days is not None else config.apk_retention_days,
+            "report_days": config.report_retention_days,
+            "metrics_days": config.metrics_retention_days,
+            "current_raw_protected": apk_targets is None,
+            "gc_grace_hours": GC_GRACE // timedelta(hours=1),
+        },
+        "protected_builds": sorted(str(i) for i in protected),
+        "expire_artifacts": sorted(expire),
+        "mark_blobs": sorted(mark),
+        "delete_blobs": sorted(remove),
+        "cancel_marks": sorted(cancel),
+        "expire_indices": sorted(indices),
+        "expire_uploads": sorted(uploads),
+    }
+    return {**payload, "plan_sha256": fingerprint(payload)}
+
+
+def expired_indices(
+    db: Session, config: Config, project: Project, at: datetime, builds: Sequence[Build]
+) -> list[str]:
     # 当前/请求中与任意比较引用的修订全部保护，不能只看构建的年龄。
     revision_refs = {
         value for b in builds for value in (b.current_analysis_id, b.requested_analysis_id) if value
@@ -147,42 +235,13 @@ def plan(db: Session, config: Config, project: Project, at: datetime) -> dict[st
     ).all()
     if len(revisions) > 100000:
         raise BuildSizeError("RETENTION_LIMIT", "修订数超出预算，未执行截断清理")
-    indices = [
+    return [
         str(row.id)
         for row in revisions
         if row.id not in revision_refs
         and row.status != "EXPIRED"
         and aware(row.created_at) < at - timedelta(days=config.metrics_retention_days)
     ]
-    uploads = [
-        str(b.id)
-        for b in builds
-        if b.upload_state == "UPLOADING"
-        and b.upload_expires_at
-        and aware(b.upload_expires_at) <= at
-        and b.id not in protected
-    ]
-    payload = {
-        "schema_version": 1,
-        "project_key": project.key,
-        "as_of": at.isoformat(),
-        "policy": {
-            "storage_identity": storage_identity(config),
-            "apk_days": config.apk_retention_days,
-            "report_days": config.report_retention_days,
-            "metrics_days": config.metrics_retention_days,
-            "current_raw_protected": True,
-            "gc_grace_hours": 24,
-        },
-        "protected_builds": sorted(str(i) for i in protected),
-        "expire_artifacts": sorted(expire),
-        "mark_blobs": sorted(mark),
-        "delete_blobs": sorted(remove),
-        "cancel_marks": sorted(cancel),
-        "expire_indices": sorted(indices),
-        "expire_uploads": sorted(uploads),
-    }
-    return {**payload, "plan_sha256": fingerprint(payload)}
 
 
 def maintenance(
@@ -210,50 +269,7 @@ def maintenance(
                 "RETENTION_PLAN_CHANGED", "引用、保护状态或配置已变化，重新生成计划"
             )
         if approved is not None:
-            for artifact_id in value["expire_artifacts"]:
-                row = db.get(BuildArtifact, uuid.UUID(artifact_id))
-                assert row is not None
-                row.expired_at = now()
-            for build_id in value["expire_uploads"]:
-                build = db.get(Build, uuid.UUID(build_id))
-                assert build is not None
-                build.upload_state = "EXPIRED"
-            for blob_id in value["mark_blobs"]:
-                blob = db.get(ArtifactBlob, uuid.UUID(blob_id))
-                assert blob is not None
-                blob.gc_marked_at = now()
-            for blob_id in value["cancel_marks"]:
-                blob = db.get(ArtifactBlob, uuid.UUID(blob_id))
-                assert blob is not None
-                blob.gc_marked_at = None
-            for blob_id in value["delete_blobs"]:
-                blob = db.get(ArtifactBlob, uuid.UUID(blob_id))
-                assert blob is not None
-                # _path 只接受服务端规范键，禁止客户端路径、软链接和目录递归删除。
-                storage.delete(blob.storage_key)
-                blob.deleted_at = now()
-            for revision_id in value["expire_indices"]:
-                rid = uuid.UUID(revision_id)
-                container_ids = select(UnityContainerRow.id).where(
-                    UnityContainerRow.revision_id == rid
-                )
-                db.execute(
-                    delete(UnityRecordRow).where(UnityRecordRow.container_id.in_(container_ids))
-                )
-                range_ids = select(GitRangeRow.id).where(GitRangeRow.revision_id == rid)
-                db.execute(delete(GitFileChangeRow).where(GitFileChangeRow.range_id.in_(range_ids)))
-                for model in (
-                    ApkEntryRow,
-                    AssetImporterRow,
-                    UnityGroupRow,
-                    UnityContainerRow,
-                    GitRangeRow,
-                ):
-                    db.execute(delete(model).where(model.revision_id == rid))
-                revision = db.get(AnalysisRevision, rid)
-                assert revision is not None
-                revision.status = "EXPIRED"
-                revision.summary = {"stage": "expired", "reason": "retention"}
+            apply_plan(db, storage, value)
         db.add(
             AuditEvent(
                 project_id=project.id,
@@ -263,6 +279,50 @@ def maintenance(
             )
         )
         return {**value, "mode": "applied" if approved else "dry_run"}
+
+
+def apply_plan(db: Session, storage: BlobStorage, value: dict[str, Any]) -> None:
+    """仅接收在本事务项目锁下重算、与预览一致的服务端计划。"""
+    for artifact_id in value["expire_artifacts"]:
+        row = db.get(BuildArtifact, uuid.UUID(artifact_id))
+        assert row is not None
+        row.expired_at = now()
+    for build_id in value["expire_uploads"]:
+        build = db.get(Build, uuid.UUID(build_id))
+        assert build is not None
+        build.upload_state = "EXPIRED"
+    for blob_id in value["mark_blobs"]:
+        blob = db.get(ArtifactBlob, uuid.UUID(blob_id))
+        assert blob is not None
+        blob.gc_marked_at = now()
+    for blob_id in value["cancel_marks"]:
+        blob = db.get(ArtifactBlob, uuid.UUID(blob_id))
+        assert blob is not None
+        blob.gc_marked_at = None
+    for blob_id in value["delete_blobs"]:
+        blob = db.get(ArtifactBlob, uuid.UUID(blob_id))
+        assert blob is not None
+        # _path 只接受服务端规范键，禁止客户端路径、软链接和目录递归删除。
+        storage.delete(blob.storage_key)
+        blob.deleted_at = now()
+    for revision_id in value["expire_indices"]:
+        rid = uuid.UUID(revision_id)
+        container_ids = select(UnityContainerRow.id).where(UnityContainerRow.revision_id == rid)
+        db.execute(delete(UnityRecordRow).where(UnityRecordRow.container_id.in_(container_ids)))
+        range_ids = select(GitRangeRow.id).where(GitRangeRow.revision_id == rid)
+        db.execute(delete(GitFileChangeRow).where(GitFileChangeRow.range_id.in_(range_ids)))
+        for model in (
+            ApkEntryRow,
+            AssetImporterRow,
+            UnityGroupRow,
+            UnityContainerRow,
+            GitRangeRow,
+        ):
+            db.execute(delete(model).where(model.revision_id == rid))
+        revision = db.get(AnalysisRevision, rid)
+        assert revision is not None
+        revision.status = "EXPIRED"
+        revision.summary = {"stage": "expired", "reason": "retention"}
 
 
 def temporary_maintenance(

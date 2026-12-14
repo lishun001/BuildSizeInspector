@@ -134,4 +134,4 @@ make browser-test 运行独立 PostgreSQL/Redis/API/Vite/prefork 和两条 Playw
 
 新入口 make stack-build/stack-up/stack-stop/stack-check/benchmark；stack-check 和 benchmark 只管理随机隔离测试栈，结束清理，不启动真实常驻服务。原本机开发命令继续使用 .env；完整栈使用独立私有 .env.deploy，不要覆盖已有文件。诊断的 registered_blob_bytes 是已登记内容统计，不代表文件系统中未知/临时文件的实际总量。
 
-性能、验收矩阵与最新命令见 IMPLEMENTATION_STATUS.md、docs/validation/ACCEPTANCE_MATRIX.md。用户已确认所有 current 修订同时保护原始文件与派生索引，允许长期保留；天数仍是最早清理期限，自动清理保持关闭。生产 TLS/DNS、真实 Jenkins/蒲公英、用户工程与正式安全扫描仍需外部验收。
+性能、验收矩阵与最新命令见 IMPLEMENTATION_STATUS.md、docs/validation/ACCEPTANCE_MATRIX.md。常规清理保护所有当前修订的有效原始文件与派生索引。管理员可在项目设置单独清理旧 APK，保留报告和分析结果，见 [ADR-010](adr/ADR-010-project-storage.md)。自动清理保持关闭。生产 TLS/DNS、真实 Jenkins/蒲公英、用户工程与正式安全扫描仍需外部验收。

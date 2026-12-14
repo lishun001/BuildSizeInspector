@@ -256,6 +256,44 @@ pre {
   color: var(--muted);
   font-size: 13px;
 }
+.storage-usage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 48px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.storage-usage dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.storage-usage dd {
+  margin: 2px 0 0;
+}
+.storage-usage .number {
+  font-size: 19px;
+  font-weight: 600;
+}
+.storage-usage > div:first-child .number {
+  color: var(--accent);
+}
+.storage-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.storage-actions .ant-select {
+  width: 164px;
+}
+.storage-actions p {
+  margin: 10px 0 0;
+}
+.storage-builds {
+  max-height: 168px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 2;
+  padding-left: 18px;
+}
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

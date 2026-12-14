@@ -18,6 +18,7 @@ from buildsize.db.models import (
     AssetImporterRow,
     AuditEvent,
     Build,
+    BuildArtifact,
     Comparison,
     FindingRow,
     Project,
@@ -181,6 +182,18 @@ def duplicate_paths(
 @router.get("/findings/{finding_id}")
 def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]:
     row, comparison = finding_access(db, actor, finding_id)
+    expired = set(
+        db.execute(
+            select(BuildArtifact.build_id, BuildArtifact.role)
+            .join(AnalysisRevision, AnalysisRevision.build_id == BuildArtifact.build_id)
+            .where(
+                AnalysisRevision.id.in_(
+                    [comparison.base_revision_id, comparison.target_revision_id]
+                ),
+                BuildArtifact.expired_at.is_not(None),
+            )
+        ).tuples()
+    )
     proofs = []
     for proof in row.payload["evidence"]:
         locator = proof["locator"]
@@ -227,7 +240,9 @@ def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]
                     {
                         "build_id": str(build.id),
                         "revision_id": str(revision.id),
-                        "download_url": f"/api/v1/builds/{build.id}/artifacts/{raw_role}/download",
+                        "download_url": None
+                        if (build.id, raw_role) in expired
+                        else f"/api/v1/builds/{build.id}/artifacts/{raw_role}/download",
                         "value": detail,
                         "state": "observed" if detail else "see_artifact",
                     }
@@ -476,7 +491,7 @@ def pin_build(
 
 @router.get("/projects/{key}/diagnostics")
 def diagnostics(key: str, actor: Auth, db: DB) -> dict[str, Any]:
-    from buildsize.db.models import ArtifactBlob, BuildArtifact, Job
+    from buildsize.db.models import ArtifactBlob, Job
     from buildsize.services.common import now
 
     project = project_access(db, actor, key, admin=True)

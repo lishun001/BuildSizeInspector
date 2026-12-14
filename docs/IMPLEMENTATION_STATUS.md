@@ -1,6 +1,14 @@
 # 实施状态
 
-更新日期：2026-12-11，Asia/Shanghai。
+更新日期：2026-12-14，Asia/Shanghai。
+
+## M5 / M6 项目磁盘占用与清理
+
+- 项目设置显示已登记原始文件在磁盘上的实际长度、APK 和其他产物明细、缺失数量、已标记大小和最早复核时间。成员只读，管理员可预览并确认。按 [ADR-010](adr/ADR-010-project-storage.md) 增加仅清理旧 APK 的选项，保留报告和分析结果。复用保留策略、审计记录、项目锁及 24 小时宽限期，无新依赖或数据库迁移。未改动 Unity、Jenkins 或发布流程。
+- `uv run --project backend --frozen pytest backend/tests/test_retention.py -q --show-capture=no` 共 9 项通过。覆盖文件计量、去重、缺失、授权、保护、预览变更和过期、两阶段删除、新构建复用、原始报告下载、旧索引和新建比较。`make browser-test` 通过，使用临时项目验证桌面和手机宽度的查看、取消、确认、空计划、只读权限和过期提示。
+- `make test-postgres-container` 共 206 项通过。报告位于 `.buildsize/postgres-test-results.xml`，浏览器结果位于 `.buildsize/browser-results.xml`。`make lint`、`make typecheck`、`make build` 和 `git diff --check` 通过。Vite 仍提示主包超过 500 kB。Impeccable 检测报告已有的增量图中心刻度线，未改动该样式。
+- 原工作区 `make contracts` 扫到未跟踪的 `.agents/skills/impeccable/reference/live-setup.md`，其中的 JSON 示意代码无法解析。将 Git 跟踪文件的工作区版本和本次四个新增文件复制到临时目录，用同一 uv 环境运行 `tools/validate_contracts.py` 通过，覆盖 6 份 Schema、6 份示例和 4 份载荷哈希。未修改本地技能文件或降低校验要求。
+- NOT_VERIFIED 包括生产环境部署、真实项目清理和大规模文件统计耗时。仅删除了隔离夹具中的过期文件，未对真实项目执行清理。
 
 ## 重复内容仅检查 Unity 资源
 

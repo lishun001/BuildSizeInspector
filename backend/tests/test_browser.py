@@ -17,6 +17,7 @@ from test_async_pipeline import publisher, require_services, worker
 from test_ci_pipeline import live_api
 from test_pipeline import Harness, result, run, submission, submit
 from test_pipeline import pipeline as pipeline
+from test_retention import age
 
 from buildsize.jobs.dispatcher import dispatch_once
 
@@ -37,15 +38,16 @@ def test_real_browser_flows(pipeline: Harness):
         *submission(
             "browser-base",
             {
-                "assets/base": b"a",
+                "assets/base": b"a" * (1024 * 1024),
                 "classes.dex": b"dex",
                 "assets/stable.bundle": b"bundle",
                 f"assets/yoo/GamePackage/ui_{'a' * 32}.bundle": b"old-bundle",
             },
-            age=120,
+            age=45 * 24 * 60,
         ),
     )
     run(h, job)
+    age(h, first, days=45)
     # other-game 构建 ID 用于跨项目拒绝：直接初始化到另一个项目，不授予 viewer。
     foreign_manifest, _ = submission("browser-foreign")
     foreign_manifest["project_key"] = "other-game"

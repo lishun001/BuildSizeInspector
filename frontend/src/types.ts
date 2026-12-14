@@ -122,7 +122,7 @@ export type EvidenceDetail = FindingItem & {
     sources: {
       build_id: string;
       revision_id: string;
-      download_url?: string;
+      download_url?: string | null;
       value: unknown;
       state: string;
     }[];

@@ -231,6 +231,27 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(page.getByText("已确认", { exact: true }).last()).toBeVisible();
   await page.getByRole("button", { name: "关闭", exact: true }).click();
   await page.goto("/projects/demo-game/settings");
+  await expect(page.getByText("项目磁盘占用")).toBeVisible();
+  await expect(page.getByText("合计 · 4 个文件")).toBeVisible();
+  await expect(page.getByText("<0.01 MiB", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: "../.buildsize/storage-desktop.png",
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "预览清理" }).click();
+  const cleanup = page.getByRole("dialog");
+  await expect(
+    cleanup.getByRole("link", { name: "构建 #browser-base" }),
+  ).toBeVisible();
+  const oldBuild = await cleanup
+    .getByRole("link", { name: "构建 #browser-base" })
+    .getAttribute("href");
+  await expect(cleanup.getByText(/满 24 小时/)).toBeVisible();
+  await expect(cleanup).toHaveCSS("opacity", "1");
+  await expect(cleanup).toHaveCSS("transform", "none");
+  await page.screenshot({ path: "../.buildsize/storage-preview.png" });
+  await cleanup.getByRole("button", { name: /取\s*消/ }).click();
+  await expect(cleanup).not.toBeVisible();
   await page.getByLabel("净增长阈值", { exact: true }).fill("1");
   await page.getByRole("button", { name: "保存规则", exact: true }).click();
   await expect(
@@ -314,10 +335,42 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
       ),
     )
     .toBe(true);
+
+  await page.goto("/projects/demo-game");
+  await page.getByRole("button", { name: /磁盘空间/ }).click();
+  await expect(page.getByText("合计 · 4 个文件")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+      ),
+    )
+    .toBe(true);
+  await page.screenshot({
+    path: "../.buildsize/storage-mobile.png",
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "预览清理" }).click();
+  await cleanup.getByRole("button", { name: "确认清理" }).click();
+  await expect(page.getByText("清理计划已执行")).toBeVisible();
+  await expect(page.getByText(/已标记待删除/)).toBeVisible();
+  await page.getByRole("button", { name: "预览清理" }).click();
+  await expect(cleanup.getByText("当前没有符合条件的数据")).toBeVisible();
+  await expect(
+    cleanup.getByRole("button", { name: "确认清理" }),
+  ).toBeDisabled();
+  await page.goto(oldBuild!);
+  await expect(page.getByRole("button", { name: "重新分析" })).toBeDisabled();
+  await expect(page.getByText("原始产物已过期，索引保留")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "下载 build_meta" }),
+  ).toBeVisible();
 });
 test("viewer 只读、跨项目隐藏及无基线/错误空态", async ({ page }) => {
   await login(page, "viewer");
   await page.goto("/projects/demo-game/settings");
+  await expect(page.getByText("合计 · 4 个文件")).toBeVisible();
+  await expect(page.getByRole("button", { name: "预览清理" })).toHaveCount(0);
   await expect(
     page.getByText("只读：只有项目管理员可修改规则及查看审计。", {
       exact: true,

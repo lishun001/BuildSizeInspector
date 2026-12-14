@@ -106,4 +106,10 @@ PUT /builds/{id}/pin 接受 `{pinned: true|false}`，仅 Web 项目管理员、O
 
 GET /projects/{key}/diagnostics 仅管理员，返回项目任务状态计数、最早排队时间、已登记未删除 Blob 字节与过期引用数，不能据此推断未知磁盘文件占用；不输出连接地址、令牌或 secret。
 
-清理不接受公共 HTTP 路径或远程 URL，使用本地运维模块。保留期限/两阶段 GC/计划复核/审计及离线恢复见 deploy/README.md。生产 NGINX 限制和同源策略不替代 API 的项目权限与文件预算；API 不可另行公开端口来绕过受信任代理边界。
+### 项目磁盘占用与清理
+
+- `GET /projects/{key}/storage` 允许 Web 项目成员查看。返回 `total_bytes`、`apk_bytes`、`file_count`、`missing_count`、`marked_bytes` 和最早可复核时间 `next_cleanup_at`（无标记时为 null）。按已登记且存在的原始文件实际长度去重统计，待删除大小包含在总量内。
+- `POST /projects/{key}/storage/preview` 接收 `{"scope":"old_apks","days":30}` 或 `{"scope":"retention"}`。前者只处理入库超过指定天数的旧 APK，天数为 1 至 36500 的整数，后者执行项目保留策略。返回 `plan_id`、本次删除和新标记的文件数及字节数、单列的缺失文件数 `missing_count`、各类过期操作数量、涉及产物的构建数及前 20 个构建。预览只写审计。
+- `POST /projects/{key}/storage/apply/{plan_id}` 使用与预览相同的请求体，成功返回复核后的摘要。复用其他管理员或项目的预览返回 404，计划超过 24 小时或复核不一致返回 409。首次确认过期后不能下载和重分析。标记满 24 小时后仍需新计划确认删除。
+
+两个 POST 仅接受 Web 项目管理员会话，校验 Origin 和 CSRF。客户端不能传入存储路径、文件清单或 URL。保留期限/两阶段 GC/计划复核/审计及离线恢复见 deploy/README.md。生产 NGINX 限制和同源策略不替代 API 的项目权限与文件预算；API 不可另行公开端口来绕过受信任代理边界。

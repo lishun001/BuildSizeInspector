@@ -20,6 +20,7 @@ from buildsize.api.ci import router as ci_router
 from buildsize.api.dependencies import DB, Auth, check_origin
 from buildsize.api.limits import BoundedJsonMiddleware
 from buildsize.api.rules import router as rules_router
+from buildsize.api.storage import router as storage_router
 from buildsize.api.unity import router as unity_router
 from buildsize.auth.security import PASSWORDS, digest, opaque_token, verify_password
 from buildsize.auth.service import (
@@ -55,6 +56,8 @@ ERROR_STATUS = {
     "ANALYSIS_NOT_AVAILABLE": 409,
     "DISTRIBUTION_CONFLICT": 409,
     "VERSION_CONFLICT": 409,
+    "RETENTION_PLAN_CHANGED": 409,
+    "RETENTION_PLAN_EXPIRED": 409,
     "APK_DOWNLOAD_CONFLICT": 409,
     "APK_DOWNLOAD_DISABLED": 503,
 }
@@ -276,5 +279,6 @@ def create_app(config: Config | None = None, engine: Engine | None = None) -> Fa
     app.include_router(unity_router)
     app.include_router(ci_router)
     app.include_router(rules_router)
+    app.include_router(storage_router)
     app.add_middleware(BoundedJsonMiddleware)
     return app
