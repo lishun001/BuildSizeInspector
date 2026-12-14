@@ -8,7 +8,9 @@
 - `uv run --project backend --frozen pytest backend/tests/test_retention.py -q --show-capture=no` 共 9 项通过。覆盖文件计量、去重、缺失、授权、保护、预览变更和过期、两阶段删除、新构建复用、原始报告下载、旧索引和新建比较。`make browser-test` 通过，使用临时项目验证桌面和手机宽度的查看、取消、确认、空计划、只读权限和过期提示。
 - `make test-postgres-container` 共 206 项通过。报告位于 `.buildsize/postgres-test-results.xml`，浏览器结果位于 `.buildsize/browser-results.xml`。`make lint`、`make typecheck`、`make build` 和 `git diff --check` 通过。Vite 仍提示主包超过 500 kB。Impeccable 检测报告已有的增量图中心刻度线，未改动该样式。
 - 原工作区 `make contracts` 扫到未跟踪的 `.agents/skills/impeccable/reference/live-setup.md`，其中的 JSON 示意代码无法解析。将 Git 跟踪文件的工作区版本和本次四个新增文件复制到临时目录，用同一 uv 环境运行 `tools/validate_contracts.py` 通过，覆盖 6 份 Schema、6 份示例和 4 份载荷哈希。未修改本地技能文件或降低校验要求。
-- NOT_VERIFIED 包括生产环境部署、真实项目清理和大规模文件统计耗时。仅删除了隔离夹具中的过期文件，未对真实项目执行清理。
+- 2026-12-14 内网 Linux 已部署 `f361895`。更新前保留旧 API、Web 镜像标签 `rollback-106151e-20261214T034737Z`，在数据盘私有目录保存 PostgreSQL 转储和校验过的 Blob 归档。备份期间服务在线，备份前后核对了 Blob 清单摘要，未做恢复演练。首次镜像预检发现新检出文件的权限过严，修正本次提交的文件权限后重新构建，验证非 root 运行成功再切换。
+- 更新前无排队或运行中的任务及活跃上传。API、Worker、Scheduler 和 Web 切换后均在运行，Celery ping 和 HTTPS 就绪检查通过，设置页 JS、CSS 与本地构建逐字节一致。核对 PostgreSQL 和 Redis 容器身份及部署配置摘要均未变。未登录访问统计和预览返回 401。容器内核对 GemCrew 的 148 个文件，共 8,606,804,614 字节，缺失 0 个，默认 30 天旧 APK 和常规策略均无待清理项。只计算计划，未执行真实清理。
+- NOT_VERIFIED 包括生产账号登录后的完整页面流程、真实项目删除和大规模文件统计耗时。登录及删除操作仅在隔离测试环境验证。
 
 ## 重复内容仅检查 Unity 资源
 
