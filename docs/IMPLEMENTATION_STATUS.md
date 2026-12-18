@@ -9,6 +9,8 @@
 - `uv run --project backend --frozen pytest backend/tests/test_contracts.py backend/tests/test_unity_pipeline.py -q --show-capture=no --tb=short` 通过 34 项，包括两份实际 APK 经 Worker 入库和详情接口核验。`make test-postgres-container` 通过 208 项，报告在 `.buildsize/postgres-test-results.xml`。窄屏布局调整后另跑 `make browser-test` 通过，截图在 `.buildsize/bundle-resource-drawer.png` 和 `.buildsize/bundle-resource-mobile.png`。
 - `make lint`、`make typecheck`、`make build` 和 `git diff --check` 通过。Vite 提示已有主包超过 500 kB，Impeccable 标记了已有的增量图零刻度。工作区 `make contracts` 扫到未跟踪的 Impeccable 模板中含省略号的 JSON。在跟踪文件与本次新增文件的临时副本中运行原 `tools/validate_contracts.py` 通过，覆盖 6 份 Schema、6 份示例和 4 份载荷哈希。
 - GemCrew 本地 `feature_package_1.2.0` 已接入内嵌 Editor 包 0.2.0，Unity 6000.0.76f1 中 `unity recompile` 零错误，编译警告均来自包外。`unity command test run --mode editor --filter` 分别运行 ExporterTests、GemCrewShellPackagingTests、GemCrewReferenceMappingTests，8 + 8 + 2 项全部通过。编辑器已加载新版构建处理器。GemCrew 改动仅在本地，远端 Jenkins 仍使用原导出器。
+- 2026-12-18 内网 Linux 已部署 `ebef140`。切换前无活跃上传或待处理任务。在数据盘私有目录 `.buildsize/pre-b49305d-20261218T092306Z` 保存 PostgreSQL 转储和校验过的 Blob 归档，在线备份前后清单摘要一致。旧 API 和 Web 镜像保留标签 `rollback-b49305d-20261218T092306Z`。本次未做恢复演练。
+- `docker compose build api web` 后用新镜像只读验证，更新 API、Worker、Scheduler、Web。HTTPS 就绪、静态资源 SHA-256、线上 OpenAPI 和 Celery ping 均通过，未登录查询资源返回 401。PostgreSQL、Redis 容器 ID 和部署配置摘要一致。只读核对 GemCrew #93 到 #94 的冻结修订，4 个变化的 Bundle 共 18 项资源，旧清单的大小增量均为未知。
 - GemCrew 实际 APK、加密包构建和 Jenkins 新版联调为 NOT_VERIFIED。需等两次新构建分别采集到同一资源大小后核对增量。历史路径清单无法补算未采集的大小。[接入说明](../integrations/unity/com.company.buildsize/README.md)
 
 ## M5 / M6 项目磁盘占用与清理
