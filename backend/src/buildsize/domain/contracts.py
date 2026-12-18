@@ -229,6 +229,9 @@ class AssetBundleReportEntry(Contract):
     asset_paths: Annotated[
         list[Annotated[str, Field(min_length=1, max_length=1024)]], Field(max_length=100000)
     ]
+    asset_packed_bytes: dict[str, ByteCount] = Field(
+        default_factory=dict, max_length=100000, exclude_if=lambda sizes: not sizes
+    )
 
     @model_validator(mode="after")
     def canonical_path(self) -> Self:
@@ -238,6 +241,8 @@ class AssetBundleReportEntry(Contract):
             or "\x00" in self.apk_path
         ):
             raise ValueError("Bundle 路径必须为规范化的 APK assets 路径")
+        if self.asset_packed_bytes and not self.asset_packed_bytes.keys() <= set(self.asset_paths):
+            raise ValueError("Bundle 资源大小只能引用本包清单内的路径")
         return self
 
 

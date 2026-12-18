@@ -199,6 +199,8 @@ def main() -> int:
                 environment,
                 timeout=930,
             )
+            texture = "Assets/BuildSizeFixture/Resources/中文 TestTexture.png"
+            texture_sizes = []
             for label in ("a", "b"):
                 if (
                     not (evidence / label / "fixture.apk").is_file()
@@ -214,6 +216,16 @@ def main() -> int:
                         digest = hashlib.sha256(apk.read(row["apk_path"])).hexdigest()
                         if digest != row["content_sha256"] or not row["asset_paths"]:
                             raise RuntimeError("Bundle 清单与实际 APK 不一致")
+                sizes = [row.get("asset_packed_bytes", {}).get(texture) for row in bundles]
+                if not sizes[0] or len(set(sizes)) != 1:
+                    raise RuntimeError("两种 Bundle 均需采集同一纹理的序列化大小")
+                texture_sizes.append(sizes[0])
+            if texture_sizes[1] - texture_sizes[0] != (128**2 - 32**2) * 4:
+                raise RuntimeError("Bundle 纹理大小差异与 RGBA32 像素增量不符")
+            callback = json.loads((evidence / "callback-report.json").read_text())
+            if callback["asset_bundles"] != bundles:
+                raise RuntimeError("回调与显式导出的 Bundle 大小不一致")
+            summary["bundle_texture_packed_bytes"] = texture_sizes
             (WORK / "current-evidence.txt").write_text(str(evidence))
             summary["evidence"] = str(evidence)
         (WORK / "validation.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))

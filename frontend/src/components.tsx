@@ -122,13 +122,26 @@ export function Metric({
 export function Bytes({
   value,
   delta = false,
+  preciseSmallValues = false,
 }: {
   value: number | null | undefined;
   delta?: boolean;
+  preciseSmallValues?: boolean;
 }) {
   if (value === null || value === undefined)
     return <span title="未采集或无基线，不能视为零">—</span>;
-  const label = `${delta && value > 0 ? "+" : ""}${(value / 1048576).toFixed(2)} MiB`;
+  const sign = delta && value > 0 ? "+" : "";
+  const label =
+    preciseSmallValues && value !== 0 && Math.abs(value) < 1048576 / 100 ? (
+      <>
+        <small>&lt;0.01 MiB</small>
+        <br />
+        {sign}
+        {value} bytes
+      </>
+    ) : (
+      `${sign}${(value / 1048576).toFixed(2)} MiB`
+    );
   return (
     <Typography.Text
       className={

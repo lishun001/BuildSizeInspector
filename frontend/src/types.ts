@@ -177,6 +177,24 @@ export type AssetBundleChange = {
     removed_paths: string[];
   } | null;
 };
+export type BundleResourceChange = {
+  path: string;
+  status: "ADDED" | "REMOVED" | "SIZE_CHANGED" | "SAME_SIZE" | "UNKNOWN";
+  old_packed_bytes: number | null;
+  new_packed_bytes: number | null;
+  delta_packed_bytes: number | null;
+};
+export type AssetBundleResources =
+  | (Page<string> & {
+      state: "AVAILABLE" | "MISSING_MANIFEST";
+      side: "base" | "target";
+      total_count: number | null;
+    })
+  | (Page<BundleResourceChange> & {
+      side: "compare";
+      missing_manifests: ("base" | "target")[];
+      total_count: number | null;
+    });
 export type UnityChange = {
   group_key: string;
   source_guid: string | null;

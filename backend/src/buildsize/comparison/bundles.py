@@ -2,7 +2,7 @@
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 BUNDLE_SUFFIXES = (".bundle", ".assetbundle", ".unity3d", ".ab")
@@ -19,6 +19,7 @@ class BundleFile:
     compressed_bytes: int
     compression_method: int
     asset_paths: frozenset[str] | None
+    asset_packed_bytes: dict[str, int] = field(default_factory=dict)
 
     @property
     def identity(self) -> tuple[str, str]:
@@ -32,6 +33,10 @@ class BundleChange:
     status: str
     added_assets: tuple[str, ...] | None
     removed_assets: tuple[str, ...] | None
+
+    @property
+    def key(self) -> str:
+        return self.old.path if self.old else self.bundle.path
 
     @property
     def bundle(self) -> BundleFile:
@@ -95,3 +100,44 @@ def match_bundle_changes(
             continue
         changes.append(BundleChange(before_item, after_item, status, added, removed))
     return changes
+
+
+@dataclass(frozen=True)
+class BundleResourceChange:
+    path: str
+    status: str
+    old_packed_bytes: int | None
+    new_packed_bytes: int | None
+    delta_packed_bytes: int | None
+
+
+def compare_bundle_resources(change: BundleChange, q: str) -> list[BundleResourceChange]:
+    # 确认整包不存在时清单为空，包存在但未采集清单时成员关系未知。
+    old, new = change.old, change.new
+    before = old.asset_paths if old else frozenset()
+    after = new.asset_paths if new else frozenset()
+    query = q.casefold()
+    rows = []
+    for path in (before or frozenset()) | (after or frozenset()):
+        if query and query not in path.casefold():
+            continue
+        previous = old.asset_packed_bytes.get(path) if old else None
+        current = new.asset_packed_bytes.get(path) if new else None
+        if before is not None and path not in before:
+            status, delta = "ADDED", current
+        elif after is not None and path not in after:
+            status, delta = "REMOVED", -previous if previous is not None else None
+        elif previous is not None and current is not None:
+            delta = current - previous
+            status = "SIZE_CHANGED" if delta else "SAME_SIZE"
+        else:
+            status, delta = "UNKNOWN", None
+        rows.append(BundleResourceChange(path, status, previous, current, delta))
+    return sorted(
+        rows,
+        key=lambda row: (
+            row.delta_packed_bytes is None,
+            -abs(row.delta_packed_bytes or 0),
+            row.path,
+        ),
+    )

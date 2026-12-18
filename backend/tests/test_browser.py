@@ -1,5 +1,6 @@
 """Playwright + 真实 Vite/API/PostgreSQL/Redis/prefork；不 mock 业务响应。"""
 
+import hashlib
 import json
 import os
 import signal
@@ -24,6 +25,22 @@ from buildsize.jobs.dispatcher import dispatch_once
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def bundle_report(bundle_path: str, content: bytes, sizes: dict[str, int]) -> dict[str, dict]:
+    report = json.loads((ROOT / "examples/unity-report.json").read_text())
+    report.pop("run_id")
+    report["asset_bundles"] = [
+        {
+            "source": "yooasset",
+            "name": "ui.bundle",
+            "apk_path": bundle_path,
+            "content_sha256": hashlib.sha256(content).hexdigest(),
+            "asset_paths": [*sizes, "Assets/UI/Unknown.prefab"],
+            "asset_packed_bytes": sizes,
+        }
+    ]
+    return {"unity_report": report}
+
+
 def test_real_browser_flows(pipeline: Harness):
     require_services()
     h = pipeline
@@ -33,17 +50,25 @@ def test_real_browser_flows(pipeline: Harness):
         executable = str(candidate) if candidate.is_file() else None
     if not executable and not os.getenv("BUILDSIZE_PLAYWRIGHT_INSTALLED"):
         pytest.skip("NOT_VERIFIED：设置浏览器路径或按前端说明安装 Chromium")
+    base_bundle_path = f"assets/yoo/GamePackage/ui_{'a' * 32}.bundle"
+    base_bundle_content = b"old-bundle"
+    base_entries = {
+        "assets/base": b"a" * (1024 * 1024),
+        "classes.dex": b"dex",
+        "assets/stable.bundle": b"bundle",
+        base_bundle_path: base_bundle_content,
+    }
     first, job = submit(
         h,
         *submission(
             "browser-base",
-            {
-                "assets/base": b"a" * (1024 * 1024),
-                "classes.dex": b"dex",
-                "assets/stable.bundle": b"bundle",
-                f"assets/yoo/GamePackage/ui_{'a' * 32}.bundle": b"old-bundle",
-            },
+            base_entries,
             age=45 * 24 * 60,
+            reports=bundle_report(
+                base_bundle_path,
+                base_bundle_content,
+                {"Assets/Scenes/Main.unity": 1048576, "Assets/UI/OldMenu.prefab": 65536},
+            ),
         ),
     )
     run(h, job)
@@ -59,19 +84,27 @@ def test_real_browser_flows(pipeline: Harness):
     assert foreign.status_code == 201
     foreign_id = foreign.json()["build_id"]
     path = "assets/<img src=x onerror=globalThis.__xss=1>.bin"
+    target_bundle_path = f"assets/yoo/GamePackage/ui_{'b' * 32}.bundle"
+    target_bundle_content = b"new-bundle-and-content"
+    target_entries = {
+        path: b"a" * 100,
+        "classes.dex": b"dex",
+        "assets/stable.bundle": b"bundle",
+        "assets/custom-packed": b"UnityFS\0bundle",
+        target_bundle_path: target_bundle_content,
+        "kotlin/kotlin.kotlin_builtins": b"kotlin",
+        "lib/arm64-v8a/native.so": b"native",
+        **{f"assets/page-{index:02}.bin": b"x" for index in range(30)},
+    }
     manifest, payloads = submission(
         "browser-target",
-        {
-            path: b"a" * 100,
-            "classes.dex": b"dex",
-            "assets/stable.bundle": b"bundle",
-            "assets/custom-packed": b"UnityFS\0bundle",
-            f"assets/yoo/GamePackage/ui_{'b' * 32}.bundle": b"new-bundle-and-content",
-            "kotlin/kotlin.kotlin_builtins": b"kotlin",
-            "lib/arm64-v8a/native.so": b"native",
-            **{f"assets/page-{index:02}.bin": b"x" for index in range(30)},
-        },
+        target_entries,
         age=60,
+        reports=bundle_report(
+            target_bundle_path,
+            target_bundle_content,
+            {"Assets/Scenes/Main.unity": 1572864, "Assets/UI/NewMenu.prefab": 103},
+        ),
     )
     paths = {}
     for role, raw in payloads.items():

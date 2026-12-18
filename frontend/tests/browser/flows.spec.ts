@@ -179,6 +179,69 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
     page.getByText("assets/custom-packed", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("stable.bundle", { exact: true })).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "查看 ui.bundle 中的资源", exact: true })
+    .click();
+  await expect(
+    page.getByText("ui.bundle · 资源清单", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Assets/UI/NewMenu.prefab", { exact: true }),
+  ).toBeVisible();
+  const drawer = page.getByRole("dialog");
+  const mainAsset = drawer
+    .getByRole("row")
+    .filter({ hasText: "Assets/Scenes/Main.unity" });
+  await expect(mainAsset).toContainText("1.00 MiB");
+  await expect(mainAsset).toContainText("1.50 MiB");
+  await expect(mainAsset).toContainText("+0.50 MiB");
+  await expect(
+    drawer.getByRole("row").filter({ hasText: "OldMenu" }),
+  ).toContainText("-0.06 MiB");
+  await expect(
+    drawer.getByRole("row").filter({ hasText: "NewMenu" }),
+  ).toContainText("+103 bytes");
+  await expect(
+    drawer.getByRole("row").filter({ hasText: "Unknown" }),
+  ).toContainText("未采集");
+  await page.screenshot({
+    path: "../.buildsize/bundle-resource-drawer.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(mainAsset.getByText("目标大小")).toBeVisible();
+  await expect(mainAsset.getByText("+0.50 MiB")).toBeInViewport();
+  await expect
+    .poll(() =>
+      drawer.evaluate((element) => element.scrollWidth <= window.innerWidth),
+    )
+    .toBe(true);
+  await page.screenshot({
+    path: "../.buildsize/bundle-resource-mobile.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("tab", { name: "基线构建", exact: true }).click();
+  await expect(
+    page.getByText("Assets/UI/OldMenu.prefab", { exact: true }),
+  ).toBeVisible();
+  const bundleSearch = page.getByLabel("搜索 Bundle 资源路径", { exact: true });
+  await bundleSearch.fill("OldMenu");
+  await bundleSearch.press("Enter");
+  await expect(page.getByText("共 1 项资源", { exact: true })).toBeVisible();
+  await drawer.getByRole("tab", { name: "大小对比" }).click();
+  await expect(
+    drawer.getByRole("row").filter({ hasText: "OldMenu" }),
+  ).toContainText("移出");
+  await expect(mainAsset).toHaveCount(0);
+  await page.getByRole("button", { name: "关闭" }).click();
+  await page
+    .getByRole("button", { name: "查看 custom-packed 中的资源" })
+    .click();
+  await expect(
+    drawer.getByText("目标构建缺少该 Bundle 的资源清单"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "关闭" }).click();
   await page.getByRole("tab", { name: "配置差异", exact: true }).click();
   await expect(
     page.getByText("核对两次构建的打包设置", { exact: true }),
@@ -232,7 +295,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await page.getByRole("button", { name: "关闭", exact: true }).click();
   await page.goto("/projects/demo-game/settings");
   await expect(page.getByText("项目磁盘占用")).toBeVisible();
-  await expect(page.getByText("合计 · 4 个文件")).toBeVisible();
+  await expect(page.getByText("合计 · 6 个文件")).toBeVisible();
   await expect(page.getByText("<0.01 MiB", { exact: true })).toBeVisible();
   await page.screenshot({
     path: "../.buildsize/storage-desktop.png",
@@ -338,7 +401,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
 
   await page.goto("/projects/demo-game");
   await page.getByRole("button", { name: /磁盘空间/ }).click();
-  await expect(page.getByText("合计 · 4 个文件")).toBeVisible();
+  await expect(page.getByText("合计 · 6 个文件")).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(
@@ -369,7 +432,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
 test("viewer 只读、跨项目隐藏及无基线/错误空态", async ({ page }) => {
   await login(page, "viewer");
   await page.goto("/projects/demo-game/settings");
-  await expect(page.getByText("合计 · 4 个文件")).toBeVisible();
+  await expect(page.getByText("合计 · 6 个文件")).toBeVisible();
   await expect(page.getByRole("button", { name: "预览清理" })).toHaveCount(0);
   await expect(
     page.getByText("只读：只有项目管理员可修改规则及查看审计。", {

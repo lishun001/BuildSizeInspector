@@ -93,7 +93,7 @@ public static class BuildSizeValidation
         const string bundleName = "fixture.bundle";
         const string packageName = "BuildSizeFixture";
         string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-        string output = Path.Combine(projectRoot, "Library", "BuildSizeBundleFixture");
+        string output = Path.Combine(projectRoot, "Bundles", "Android", packageName, "OutputCache");
         Directory.CreateDirectory(output);
         var map = new[] { new AssetBundleBuild { assetBundleName = bundleName, assetNames = new[] { TexturePath } } };
         if (!BuildPipeline.BuildAssetBundles(output, map, BuildAssetBundleOptions.ForceRebuildAssetBundle, BuildTarget.Android))
@@ -105,7 +105,11 @@ public static class BuildSizeValidation
         Directory.CreateDirectory(yoo);
         string file = Path.Combine(output, bundleName);
         File.Copy(file, Path.Combine(custom, bundleName), true);
-        File.Copy(file, Path.Combine(yoo, bundleName), true);
+        // 用不同摘要的副本模拟 YooAsset 的 .encrypt 输出，只验证映射，不引入游戏加密逻辑。
+        string encrypted = file + ".encrypt";
+        File.Copy(file, encrypted, true);
+        using (var stream = new FileStream(encrypted, FileMode.Append)) stream.WriteByte(1);
+        File.Copy(encrypted, Path.Combine(yoo, bundleName), true);
         if (!AssetBundleReports.RegisterCustomBundle("buildsize-fixture/" + bundleName, bundleName, map[0].assetNames))
             throw new InvalidOperationException("自定义 Bundle 清单登记失败");
         File.WriteAllText(Path.Combine(yoo, $"PackageManifest_{packageName}.version"), runId);
@@ -118,7 +122,7 @@ public static class BuildSizeValidation
             {"Summary", new System.Collections.Generic.Dictionary<string, object>
                 {{"YooVersion", "2.1.3"}, {"BuildPackageName", packageName}, {"BuildPackageVersion", runId}}},
             {"BundleInfos", new[] {new System.Collections.Generic.Dictionary<string, object>
-                {{"BundleName", bundleName}, {"FileName", bundleName}, {"FileSize", new FileInfo(file).Length},
+                {{"BundleName", bundleName}, {"FileName", bundleName}, {"FileSize", new FileInfo(encrypted).Length}, {"Encrypted", true},
                  {"AllBuiltinAssets", map[0].assetNames}}}},
         };
         BoundedJson.Commit(BoundedJson.WriteTemporary(reportDir, report),

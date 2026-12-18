@@ -394,6 +394,48 @@ pre {
   width: 288px;
   max-width: 100%;
 }
+.bundle-resource-trigger.ant-btn-link {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding: 0;
+  font-weight: 650;
+  text-align: start;
+}
+.bundle-resource-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 18px;
+  padding: 0;
+  list-style: none;
+}
+.bundle-resource-list li {
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f7fafb;
+}
+.bundle-resource-list code {
+  background: transparent;
+  padding: 0;
+}
+.bundle-size-values {
+  margin: 8px 0 0;
+}
+.bundle-size-values > div {
+  display: flex;
+  justify-content: space-between;
+  padding-block: 2px;
+}
+.bundle-size-values dt {
+  color: var(--muted);
+}
+.bundle-size-values dd {
+  margin: 0;
+  text-align: right;
+}
 .number {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

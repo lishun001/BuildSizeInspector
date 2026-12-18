@@ -39,6 +39,9 @@ export interface BuildSizeUnityReportV1 {
      * @maxItems 100000
      */
     asset_paths: string[];
+    asset_packed_bytes?: {
+      [k: string]: number;
+    };
   }[];
   warnings: string[];
 }

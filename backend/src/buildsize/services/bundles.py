@@ -58,5 +58,6 @@ def bundle_files(
             row.compressed_bytes,
             row.compression_method,
             frozenset(report["asset_paths"]) if report else None,
+            report.get("asset_packed_bytes", {}) if report else {},
         )
     return bundles

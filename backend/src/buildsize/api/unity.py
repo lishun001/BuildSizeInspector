@@ -1,6 +1,7 @@
 """Unity 层分页查询，明确独立 packed 指标和原始报告证据定位。"""
 
 import uuid
+from dataclasses import asdict
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
@@ -10,11 +11,16 @@ from sqlalchemy.orm import Session
 from buildsize.analyzers.unity_report import preview_settings
 from buildsize.api.builds import comparison_access
 from buildsize.api.dependencies import DB, Auth
-from buildsize.comparison.bundles import match_bundle_changes
+from buildsize.comparison.bundles import (
+    BundleChange,
+    compare_bundle_resources,
+    match_bundle_changes,
+)
 from buildsize.db.models import (
     AnalysisRevision,
     AssetImporterRow,
     Build,
+    Comparison,
     UnityChangeRow,
     UnityContainerRow,
     UnityGroupRow,
@@ -342,17 +348,7 @@ def unity_changes(
     )
 
 
-@router.get("/comparisons/{comparison_id}/asset-bundle-changes")
-def asset_bundle_changes(
-    comparison_id: uuid.UUID,
-    actor: Auth,
-    db: DB,
-    limit: int = Query(25, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-) -> dict[str, Any]:
-    comparison = comparison_access(db, actor, comparison_id)
-    if comparison.status == "NO_BASELINE":
-        return {"state": "NO_BASELINE", "items": [], "next_offset": None}
+def _bundle_changes(db: Session, comparison: Comparison) -> list[BundleChange] | None:
     if comparison.status != "COMPARED":
         raise BuildSizeError("ANALYSIS_NOT_AVAILABLE", "Bundle 比较尚未可用")
     base = db.get(AnalysisRevision, comparison.base_revision_id)
@@ -368,8 +364,24 @@ def asset_bundle_changes(
     old_bundles = bundle_files(db, base, known_paths)
     new_bundles = bundle_files(db, target, known_paths)
     if not old_bundles and not new_bundles:
+        return None
+    return match_bundle_changes(old_bundles, new_bundles)
+
+
+@router.get("/comparisons/{comparison_id}/asset-bundle-changes")
+def asset_bundle_changes(
+    comparison_id: uuid.UUID,
+    actor: Auth,
+    db: DB,
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> dict[str, Any]:
+    comparison = comparison_access(db, actor, comparison_id)
+    if comparison.status == "NO_BASELINE":
+        return {"state": "NO_BASELINE", "items": [], "next_offset": None}
+    changes = _bundle_changes(db, comparison)
+    if changes is None:
         return {"state": "NO_BUNDLES", "items": [], "next_offset": None}
-    changes = match_bundle_changes(old_bundles, new_bundles)
     changes.sort(key=lambda change: (-abs(change.delta_bytes), change.bundle.path))
     items = []
     for change in changes[offset : offset + limit]:
@@ -378,7 +390,7 @@ def asset_bundle_changes(
         added, removed = change.added_assets, change.removed_assets
         items.append(
             {
-                "key": old.path if old else bundle.path,
+                "key": change.key,
                 "name": bundle.name,
                 "source": bundle.source,
                 "status": change.status,
@@ -401,4 +413,74 @@ def asset_bundle_changes(
         "state": "COMPARED",
         "items": items,
         "next_offset": offset + limit if len(changes) > offset + limit else None,
+    }
+
+
+@router.get("/comparisons/{comparison_id}/asset-bundle-resources")
+def asset_bundle_resources(
+    comparison_id: uuid.UUID,
+    actor: Auth,
+    db: DB,
+    bundle_path: str = Query(..., min_length=1, max_length=1024),
+    side: Literal["base", "target", "compare"] = Query(...),
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    q: str = Query("", max_length=200),
+) -> dict[str, Any]:
+    comparison = comparison_access(db, actor, comparison_id)
+    if side == "compare":
+        changes = _bundle_changes(db, comparison) or []
+        change = next((row for row in changes if row.key == bundle_path), None)
+        if change is None:
+            raise BuildSizeError("NOT_FOUND", "本次比较中找不到该 Bundle")
+        missing = [
+            label
+            for label, bundle in (("base", change.old), ("target", change.new))
+            if bundle is not None and bundle.asset_paths is None
+        ]
+        rows = compare_bundle_resources(change, q)
+        return {
+            "side": side,
+            "metric": "bundle_packed_bytes",
+            "missing_manifests": missing,
+            "total_count": None if missing and not rows else len(rows),
+            "items": [asdict(row) for row in rows[offset : offset + limit]],
+            "next_offset": offset + limit if len(rows) > offset + limit else None,
+        }
+    if comparison.status != "COMPARED":
+        raise BuildSizeError("ANALYSIS_NOT_AVAILABLE", "Bundle 比较尚未可用")
+    revision_id = comparison.base_revision_id if side == "base" else comparison.target_revision_id
+    revision = db.get(AnalysisRevision, revision_id) if revision_id else None
+    if revision is None or revision.status not in {"READY", "PARTIAL"}:
+        raise BuildSizeError("ANALYSIS_NOT_AVAILABLE", "指定分析修订不可用")
+
+    report = next(
+        (
+            item
+            for item in (revision.summary or {}).get("asset_bundles", ())
+            if item.get("apk_path") == bundle_path
+        ),
+        None,
+    )
+    if report is None:
+        return {
+            "state": "MISSING_MANIFEST",
+            "side": side,
+            "bundle_path": bundle_path,
+            "total_count": None,
+            "items": [],
+            "next_offset": None,
+        }
+
+    resources = sorted(report["asset_paths"])
+    if q:
+        folded_query = q.casefold()
+        resources = [path for path in resources if folded_query in path.casefold()]
+    return {
+        "state": "AVAILABLE",
+        "side": side,
+        "bundle_path": bundle_path,
+        "total_count": len(resources),
+        "items": resources[offset : offset + limit],
+        "next_offset": offset + limit if len(resources) > offset + limit else None,
     }

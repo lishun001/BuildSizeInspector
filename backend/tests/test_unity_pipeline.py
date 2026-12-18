@@ -89,6 +89,10 @@ def test_asset_bundle_changes_include_yoo_custom_and_only_differences(pipeline: 
                 ("custom", "remote-only", "assets/remote", ["Assets/Remote.png"]),
             )
         ]
+        payloads["unity_report"]["asset_bundles"][0]["asset_packed_bytes"] = {
+            "Assets/Kept.png": 200 if index else 150,
+            asset_paths[1]: 0 if index else 75,
+        }
         if index:
             payloads["unity_report"]["asset_bundles"].append(
                 {
@@ -133,11 +137,130 @@ def test_asset_bundle_changes_include_yoo_custom_and_only_differences(pipeline: 
     }
     assert items[extensionless]["assets"] is None
     assert items[encrypted]["assets"]["removed_count"] == 0
+    resources_url = f"/api/v1/comparisons/{comparison}/asset-bundle-resources"
+    resource_page = h.client.get(
+        resources_url,
+        params={"bundle_path": new_yoo, "side": "target", "limit": 1},
+        headers=h.headers,
+    ).json()
+    assert resource_page == {
+        "state": "AVAILABLE",
+        "side": "target",
+        "bundle_path": new_yoo,
+        "total_count": 2,
+        "items": ["Assets/Kept.png"],
+        "next_offset": 1,
+    }
+    assert h.client.get(
+        resources_url,
+        params={"bundle_path": new_yoo, "side": "target", "q": "new"},
+        headers=h.headers,
+    ).json()["items"] == ["Assets/New.png"]
+    baseline_resources = h.client.get(
+        resources_url,
+        params={"bundle_path": old_yoo, "side": "base"},
+        headers=h.headers,
+    ).json()
+    assert baseline_resources["items"] == ["Assets/Kept.png", "Assets/Old.png"]
+    missing_manifest = h.client.get(
+        resources_url,
+        params={"bundle_path": extensionless, "side": "target"},
+        headers=h.headers,
+    ).json()
+    assert missing_manifest["state"] == "MISSING_MANIFEST"
+    params = {"side": "compare", "bundle_path": items[new_yoo]["key"], "limit": 2}
+    assert h.client.get(resources_url, params=params, headers=h.other_headers).status_code == 404
+    diff = h.client.get(resources_url, params=params, headers=h.headers).json()
+    assert diff["total_count"] == 3 and diff["next_offset"] == 2
+    assert diff["items"] == [
+        {
+            "path": "Assets/Old.png",
+            "status": "REMOVED",
+            "old_packed_bytes": 75,
+            "new_packed_bytes": None,
+            "delta_packed_bytes": -75,
+        },
+        {
+            "path": "Assets/Kept.png",
+            "status": "SIZE_CHANGED",
+            "old_packed_bytes": 150,
+            "new_packed_bytes": 200,
+            "delta_packed_bytes": 50,
+        },
+    ]
+    last = h.client.get(resources_url, params={**params, "offset": 2}, headers=h.headers).json()
+    assert last["items"] == [
+        {
+            "path": "Assets/New.png",
+            "status": "ADDED",
+            "old_packed_bytes": None,
+            "new_packed_bytes": 0,
+            "delta_packed_bytes": 0,
+        }
+    ]
+    filtered = h.client.get(resources_url, params={**params, "q": "kept"}, headers=h.headers)
+    assert filtered.json()["items"] == [diff["items"][1]]
+    assert (
+        h.client.get(
+            resources_url, params={**params, "bundle_path": forged}, headers=h.headers
+        ).status_code
+        == 404
+    )
+    assert (
+        h.client.get(
+            resources_url,
+            params={"bundle_path": new_yoo, "side": "target"},
+            headers=h.other_headers,
+        ).status_code
+        == 404
+    )
     paged = h.client.get(page, params={"limit": 1}, headers=h.headers).json()
     assert paged == {"state": "COMPARED", "items": [items[new_yoo]], "next_offset": 1}
     assert not h.client.get(
         f"/api/v1/comparisons/{comparison}/changes?layer=unity_asset", headers=h.headers
     ).json()["items"]
+
+
+def test_bundle_detail_preserves_unknown_and_one_sided_sizes(pipeline: Harness) -> None:
+    h = pipeline
+    for index in (0, 1):
+        content = bytes([index])
+        entries = {"assets/old.bundle": content, "assets/partial.bundle": content}
+        entries["assets/added.bundle" if index else "assets/removed.bundle"] = content
+        payloads = reports()
+        payloads["unity_report"]["asset_bundles"] = [
+            {
+                "source": "custom",
+                "name": path,
+                "apk_path": path,
+                "content_sha256": sha256(content).hexdigest(),
+                "asset_paths": ["Assets/A.png"],
+                **({"asset_packed_bytes": {"Assets/A.png": 123}} if index else {}),
+            }
+            for path in entries
+            if index or path != "assets/partial.bundle"
+        ]
+        build, job = submit(
+            h, *submission(str(index), entries, age=120 - index * 60, reports=payloads)
+        )
+        run(h, job)
+    comparison = result(h, build)["result"]["comparison_id"]
+
+    def detail(name):
+        return h.client.get(
+            f"/api/v1/comparisons/{comparison}/asset-bundle-resources",
+            params={"bundle_path": f"assets/{name}.bundle", "side": "compare"},
+            headers=h.headers,
+        ).json()
+
+    for name in ("old", "partial"):
+        row = detail(name)["items"][0]
+        assert row["old_packed_bytes"] is None and row["new_packed_bytes"] == 123
+        assert row["delta_packed_bytes"] is None and row["status"] == "UNKNOWN"
+    assert detail("partial")["missing_manifests"] == ["base"]
+    assert detail("added")["items"][0]["delta_packed_bytes"] == 123
+    removed = detail("removed")["items"][0]
+    assert removed["status"] == "REMOVED" and removed["delta_packed_bytes"] is None
 
 
 def test_unity_ready_and_evidence_preserve_all_rows(pipeline: Harness) -> None:
@@ -369,3 +492,20 @@ def test_controlled_real_unity_apks_through_worker(pipeline: Harness) -> None:
         f"/api/v1/comparisons/{comparison_id}/unity-changes", headers=h.headers
     ).json()["items"]
     assert any(row["source_guid"] == guid and row["delta_packed_bytes"] == 61440 for row in changes)
+    if any("asset_packed_bytes" in row for row in unity.get("asset_bundles", [])):
+        url = f"/api/v1/comparisons/{comparison_id}"
+        bundles = h.client.get(f"{url}/asset-bundle-changes", headers=h.headers).json()["items"]
+        assert {row["source"] for row in bundles} == {"assetbundle", "yooasset"}
+        for bundle in bundles:
+            detail = h.client.get(
+                f"{url}/asset-bundle-resources",
+                params={"bundle_path": bundle["key"], "side": "compare"},
+                headers=h.headers,
+            ).json()
+            assert detail["metric"] == "bundle_packed_bytes"
+            assert detail["total_count"] == 1
+            assert (
+                detail["items"][0]["path"]
+                == "Assets/BuildSizeFixture/Resources/中文 TestTexture.png"
+            )
+            assert detail["items"][0]["delta_packed_bytes"] == 61440

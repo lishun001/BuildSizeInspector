@@ -16,7 +16,7 @@ namespace BuildSize.Editor
     [InitializeOnLoad]
     public static class BuildSizeExporter
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
         const int MaxRecords = 100000;
         const int MaxImporters = 50000;
         static readonly int MainThread = Thread.CurrentThread.ManagedThreadId;

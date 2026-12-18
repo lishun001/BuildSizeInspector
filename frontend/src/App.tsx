@@ -15,6 +15,7 @@ import {
   Descriptions,
   Drawer,
   Form,
+  Grid,
   Input,
   InputNumber,
   Select,
@@ -39,7 +40,9 @@ import {
 } from "./components";
 import type {
   AssetBundleChange,
+  AssetBundleResources,
   Build,
+  BundleResourceChange,
   Change,
   Comparison,
   Entry,
@@ -1133,16 +1136,169 @@ const findingTypeLabels: Record<string, string> = {
   UNITY_VERSION_CHANGED: "Unity 版本变化",
 };
 
+const bundleSizeLabels = {
+  ADDED: "新增",
+  REMOVED: "移出",
+  SIZE_CHANGED: "大小变化",
+  SAME_SIZE: "大小相同",
+  UNKNOWN: "数据不足",
+};
+
+function BundleSizeTable({ rows }: { rows: BundleResourceChange[] }) {
+  const { md } = Grid.useBreakpoint();
+  const sizes = (
+    [
+      ["old_packed_bytes", "基线大小"],
+      ["new_packed_bytes", "目标大小"],
+      ["delta_packed_bytes", "增减量"],
+    ] as const
+  ).map(([key, title]) => ({
+    title,
+    dataIndex: key,
+    width: 124,
+    align: "right" as const,
+    render: (value: number | null, row: BundleResourceChange) => {
+      const delta = key === "delta_packed_bytes";
+      if (value !== null)
+        return <Bytes value={value} delta={delta} preciseSmallValues />;
+      if (delta) return "—";
+      const absent =
+        key === "old_packed_bytes"
+          ? row.status === "ADDED"
+          : row.status === "REMOVED";
+      return <span className="muted">{absent ? "未入包" : "未采集"}</span>;
+    },
+  }));
+  return (
+    <Table<BundleResourceChange>
+      rowKey="path"
+      size="small"
+      pagination={false}
+      dataSource={rows}
+      columns={
+        md
+          ? [
+              {
+                title: "资源路径",
+                dataIndex: "path",
+                render: (path: string) => <code>{path}</code>,
+              },
+              {
+                title: "状态",
+                width: 88,
+                render: (_, row) => bundleSizeLabels[row.status],
+              },
+              ...sizes,
+            ]
+          : [
+              {
+                title: "资源路径与大小",
+                render: (_, row) => (
+                  <>
+                    <code>{row.path}</code> {bundleSizeLabels[row.status]}
+                    <dl className="bundle-size-values">
+                      {sizes.map(({ title, dataIndex, render }) => (
+                        <div key={title}>
+                          <dt>{title}</dt>
+                          <dd>{render(row[dataIndex], row)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                ),
+              },
+            ]
+      }
+    />
+  );
+}
+
+function BundleResources({
+  data,
+  search,
+}: {
+  data: AssetBundleResources;
+  search: string;
+}) {
+  const missing = data.side === "compare" ? data.missing_manifests : [];
+  if (data.state === "MISSING_MANIFEST") {
+    return (
+      <Alert type="info" showIcon title="此构建没有提供该 Bundle 的资源清单" />
+    );
+  }
+  return (
+    <>
+      {missing.length > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          title={`${missing.map((side) => (side === "base" ? "基线" : "目标")).join("和")}构建缺少该 Bundle 的资源清单`}
+        />
+      )}
+      {data.items.length > 0 ? (
+        <>
+          <p className="muted">共 {data.total_count} 项资源</p>
+          {data.side === "compare" ? (
+            <BundleSizeTable rows={data.items} />
+          ) : (
+            <ul className="bundle-resource-list">
+              {data.items.map((path, index) => (
+                <li key={index}>
+                  <code>{path}</code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : search || !missing.length ? (
+        <Blank
+          text={
+            search
+              ? "没有符合搜索条件的资源路径。"
+              : "该 Bundle 的资源清单为空。"
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
 function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
   const [offset, setOffset] = useState(0);
+  const [selectedBundle, setSelectedBundle] =
+    useState<AssetBundleChange | null>(null);
+  const [bundleSide, setBundleSide] =
+    useState<AssetBundleResources["side"]>("compare");
+  const [bundleSearchInput, setBundleSearchInput] = useState("");
+  const [bundleSearch, setBundleSearch] = useState("");
+  const [bundleOffset, setBundleOffset] = useState(0);
+  const resourcePath = {
+    compare: selectedBundle?.key,
+    base: selectedBundle?.old_path,
+    target: selectedBundle?.new_path,
+  }[bundleSide];
+  const resources = useData<AssetBundleResources>(
+    selectedBundle && resourcePath
+      ? `/comparisons/${comparisonId}/asset-bundle-resources?bundle_path=${encodeURIComponent(resourcePath)}&side=${bundleSide}&limit=25&offset=${bundleOffset}&q=${encodeURIComponent(bundleSearch)}`
+      : null,
+  );
+
+  const openBundle = (bundle: AssetBundleChange) => {
+    setSelectedBundle(bundle);
+    setBundleSide("compare");
+    setBundleSearchInput("");
+    setBundleSearch("");
+    setBundleOffset(0);
+  };
+
   const page = useData<Page<AssetBundleChange> & { state: string }>(
     `/comparisons/${comparisonId}/asset-bundle-changes?limit=25&offset=${offset}`,
   );
   return (
     <Card title="AssetBundle 差异">
       <p className="muted">
-        按 APK 压缩大小比较 YooAsset 和其他
-        AssetBundle。展开可看构建报告记录的资源进出包。
+        按 APK 压缩大小比较 YooAsset 和其他 AssetBundle。点击 Bundle
+        名称查看包内资源的大小变化。
       </p>
       {page.loading ? (
         <Loading />
@@ -1195,7 +1351,14 @@ function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
                 title: "Bundle",
                 render: (_, row) => (
                   <>
-                    <strong>{row.name}</strong>
+                    <Button
+                      type="link"
+                      className="bundle-resource-trigger"
+                      aria-label={`查看 ${row.name} 中的资源`}
+                      onClick={() => openBundle(row)}
+                    >
+                      {row.name}
+                    </Button>
                     {row.old_path &&
                       row.new_path &&
                       row.old_path !== row.new_path && (
@@ -1264,6 +1427,86 @@ function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
           }
         />
       )}
+      <Drawer
+        title={
+          selectedBundle ? `${selectedBundle.name} · 资源清单` : "资源清单"
+        }
+        open={selectedBundle !== null}
+        onClose={() => setSelectedBundle(null)}
+        size="min(940px, 100vw)"
+      >
+        {selectedBundle && (
+          <>
+            <Tabs
+              activeKey={bundleSide}
+              onChange={(key) => {
+                if (key === "compare" || key === "base" || key === "target") {
+                  setBundleSide(key);
+                  setBundleOffset(0);
+                }
+              }}
+              items={[
+                { key: "compare", label: "大小对比" },
+                {
+                  key: "base",
+                  label: "基线构建",
+                  disabled: !selectedBundle.old_path,
+                },
+                {
+                  key: "target",
+                  label: "目标构建",
+                  disabled: !selectedBundle.new_path,
+                },
+              ]}
+            />
+            {bundleSide === "compare" ? (
+              <p className="muted">
+                对比 Unity 报告中每个资源的序列化大小，按变化幅度排序。APK
+                压缩大小按整包统计。
+              </p>
+            ) : (
+              <p className="muted">
+                Bundle 文件路径 <code>{resourcePath}</code>
+              </p>
+            )}
+            <Input.Search
+              aria-label="搜索 Bundle 资源路径"
+              className="table-tools"
+              placeholder="输入资源路径"
+              allowClear
+              maxLength={200}
+              value={bundleSearchInput}
+              onChange={(event) => {
+                setBundleSearchInput(event.target.value);
+                if (!event.target.value) {
+                  setBundleSearch("");
+                  setBundleOffset(0);
+                }
+              }}
+              onSearch={(value) => {
+                setBundleSearch(value.trim());
+                setBundleOffset(0);
+              }}
+            />
+            {resources.error ? (
+              <ErrorBox error={resources.error} />
+            ) : resources.loading || resources.data?.side !== bundleSide ? (
+              <Loading />
+            ) : (
+              <>
+                <BundleResources data={resources.data} search={bundleSearch} />
+                {(bundleOffset > 0 || resources.data.next_offset != null) && (
+                  <Pager
+                    offset={bundleOffset}
+                    next={resources.data.next_offset}
+                    onChange={setBundleOffset}
+                  />
+                )}
+              </>
+            )}
+          </>
+        )}
+      </Drawer>
     </Card>
   );
 }

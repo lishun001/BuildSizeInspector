@@ -24,15 +24,22 @@ namespace BuildSize.Editor
             public string Source;
             public string Sha256;
             public string[] Assets;
+            public string EncryptedSource;
 
-            public object ToJson() => new Dictionary<string, object>
+            public object ToJson(string runId)
             {
-                { "apk_path", "assets/" + Path },
-                { "name", Name },
-                { "source", Source },
-                { "content_sha256", Sha256 },
-                { "asset_paths", Assets },
-            };
+                var result = new Dictionary<string, object>
+                {
+                    { "apk_path", "assets/" + Path },
+                    { "name", Name },
+                    { "source", Source },
+                    { "content_sha256", Sha256 },
+                    { "asset_paths", Assets },
+                };
+                var sizes = BundlePackedSizes.ForAssets(runId, Sha256, EncryptedSource, Assets);
+                if (sizes != null && sizes.Count > 0) result.Add("asset_packed_bytes", sizes);
+                return result;
+            }
         }
 
         /// <summary>在成功构建并复制到 StreamingAssets 后，登记自定义包与构建清单。</summary>
@@ -97,7 +104,7 @@ namespace BuildSize.Editor
                     warnings.Add("BUILDSIZE_BUNDLE_REPORT_UNAVAILABLE: " + error.GetType().Name);
                 }
             }
-            return rows.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Value.ToJson()).ToList();
+            return rows.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Value.ToJson(runId)).ToList();
         }
 
         static void ReadYooPackage(string projectRoot, string target, string streaming, string package,
@@ -133,6 +140,8 @@ namespace BuildSize.Editor
                 string relative = $"yoo/{name}/{bundle.FileName}";
                 if (rows.ContainsKey(relative)) continue;
                 var entry = CreateEntry(streaming, relative, bundle.BundleName, "yooasset", bundle.AllBuiltinAssets);
+                if (bundle.Encrypted && SafePart(bundle.BundleName))
+                    entry.EncryptedSource = Path.Combine(projectRoot, "Bundles", target, name, "OutputCache", bundle.BundleName);
                 if (rows.Count >= MaxBundles || assetCount + entry.Assets.Length > MaxAssetPaths)
                     throw new InvalidDataException("Bundle 清单超过采集上限");
                 rows.Add(relative, entry);
@@ -187,6 +196,7 @@ namespace BuildSize.Editor
             public string BundleName = null;
             public string FileName = null;
             public long FileSize = 0;
+            public bool Encrypted = false;
             public string[] AllBuiltinAssets = null;
         }
     }

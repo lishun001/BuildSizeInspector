@@ -61,6 +61,31 @@ def test_semantic_identity_and_canonical_manifest(root: Path) -> None:
         validate_identity(manifest, meta, [report.model_copy(update={"unity_version": "other"})])
 
 
+def test_bundle_sizes_are_optional_and_scoped_to_members(root: Path) -> None:
+    report = read_json(root / "examples/unity-report.json")
+    schema = Draft202012Validator(read_json(root / "schemas/unity-report.schema.json"))
+    bundle = {
+        "source": "custom",
+        "name": "ui",
+        "apk_path": "assets/ui.bundle",
+        "content_sha256": "a" * 64,
+        "asset_paths": ["Assets/A.png", "Assets/B.png"],
+    }
+    report["asset_bundles"] = [bundle]
+    assert UnityReport.model_validate(report).model_dump() == report
+    bundle["asset_packed_bytes"] = {"Assets/A.png": 0}
+    schema.validate(report)
+    assert UnityReport.model_validate(report).model_dump() == report
+    for invalid in (-1, 1.5, True, 2**53):
+        bundle["asset_packed_bytes"] = {"Assets/A.png": invalid}
+        assert not schema.is_valid(report)
+        with pytest.raises(ValidationError):
+            UnityReport.model_validate(report)
+    bundle["asset_packed_bytes"] = {"Assets/Outside.png": 1}
+    with pytest.raises(ValidationError):
+        UnityReport.model_validate(report)
+
+
 @pytest.mark.parametrize("change", ["role", "missing", "uuid", "path", "float", "boolean", "limit"])
 def test_invalid_submission(root: Path, change: str) -> None:
     value = read_json(root / "examples/submission.json")

@@ -179,6 +179,16 @@
               "minLength": 1,
               "maxLength": 1024
             }
+          },
+          "asset_packed_bytes": {
+            "type": "object",
+            "maxProperties": 100000,
+            "propertyNames": { "minLength": 1, "maxLength": 1024 },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
           }
         },
         "required": ["source", "name", "apk_path", "content_sha256", "asset_paths"],

@@ -1,6 +1,15 @@
 # 实施状态
 
-更新日期：2026-12-14，Asia/Shanghai。
+更新日期：2026-12-18，Asia/Shanghai。
+
+## M3 / M5 AssetBundle 内资源大小对比
+
+- 「版本对比 → Unity 资源」点击 Bundle 名称，默认按变化幅度展示基线、目标和增减量，可搜索、分页和查看单版清单。接口按比较授权，复用冻结修订与 Bundle 配对。导出器 0.2.0 新增可选 `asset_packed_bytes`，仅汇总该 Bundle 内同路径的 Unity 序列化大小。旧清单、采集缺口、实际零值和未入包分别处理。见 [ADR-011](adr/ADR-011-bundle-resource-sizes.md)。
+- `make unity-validate` 在 Unity 6000.0.76f1 通过 8 项 EditMode 测试，独立工程构建两份 Android APK。验证了普通 Bundle 和 YooAsset 2.1 布局夹具，后者用摘要不同的副本模拟加密产物。纹理从 4,316 增至 65,756 bytes，增量 61,440 bytes，与 RGBA32 像素差一致。验证结果在 `.buildsize/unity/validation.json`。显式报告与回调的 Bundle 清单一致，既有 Jenkins 脚本可读两份导出回执。
+- `uv run --project backend --frozen pytest backend/tests/test_contracts.py backend/tests/test_unity_pipeline.py -q --show-capture=no --tb=short` 通过 34 项，包括两份实际 APK 经 Worker 入库和详情接口核验。`make test-postgres-container` 通过 208 项，报告在 `.buildsize/postgres-test-results.xml`。窄屏布局调整后另跑 `make browser-test` 通过，截图在 `.buildsize/bundle-resource-drawer.png` 和 `.buildsize/bundle-resource-mobile.png`。
+- `make lint`、`make typecheck`、`make build` 和 `git diff --check` 通过。Vite 提示已有主包超过 500 kB，Impeccable 标记了已有的增量图零刻度。工作区 `make contracts` 扫到未跟踪的 Impeccable 模板中含省略号的 JSON。在跟踪文件与本次新增文件的临时副本中运行原 `tools/validate_contracts.py` 通过，覆盖 6 份 Schema、6 份示例和 4 份载荷哈希。
+- GemCrew 本地 `feature_package_1.2.0` 已接入内嵌 Editor 包 0.2.0，Unity 6000.0.76f1 中 `unity recompile` 零错误，编译警告均来自包外。`unity command test run --mode editor --filter` 分别运行 ExporterTests、GemCrewShellPackagingTests、GemCrewReferenceMappingTests，8 + 8 + 2 项全部通过。编辑器已加载新版构建处理器。GemCrew 改动仅在本地，远端 Jenkins 仍使用原导出器。
+- GemCrew 实际 APK、加密包构建和 Jenkins 新版联调为 NOT_VERIFIED。需等两次新构建分别采集到同一资源大小后核对增量。历史路径清单无法补算未采集的大小。[接入说明](../integrations/unity/com.company.buildsize/README.md)
 
 ## M5 / M6 项目磁盘占用与清理
 
