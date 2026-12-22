@@ -174,11 +174,41 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
     page.getByText("AssetBundle 差异", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("ui.bundle", { exact: true })).toBeVisible();
-  await expect(page.getByText("YooAsset", { exact: true })).toBeVisible();
+  await expect(page.getByText("YooAsset", { exact: true })).toHaveCount(2);
   await expect(
     page.getByText("assets/custom-packed", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("stable.bundle", { exact: true })).toHaveCount(0);
+  const samePaths = page
+    .getByRole("row")
+    .filter({ hasText: "same-paths.bundle" });
+  await expect(samePaths).toContainText("新增 0 / 移出 0");
+  await samePaths.getByRole("button", { expanded: false }).click();
+  const inline = page.getByRole("region", {
+    name: "same-paths.bundle 资源明细",
+  });
+  const peakLevel = inline
+    .getByRole("row")
+    .filter({ hasText: "Assets/UI/PeakLevel.png" });
+  await expect(peakLevel).toContainText("未采集");
+  await expect(inline.getByText(/构建报告未记录本页资源的大小/)).toBeVisible();
+  await inline.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: "../.buildsize/bundle-inline.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(peakLevel.getByText("目标大小")).toBeVisible();
+  await peakLevel.scrollIntoViewIfNeeded();
+  await expect(peakLevel.getByText("未采集").last()).toBeInViewport();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await samePaths.getByRole("button", { expanded: true }).click();
+  await expect(peakLevel).not.toBeVisible();
+  const changed = page.getByRole("row").filter({ hasText: "ui.bundle" });
+  await changed.getByRole("button", { expanded: false }).click();
+  await expect(page.getByText("+0.50 MiB", { exact: true })).toBeVisible();
+  await expect(page.getByText("移出", { exact: true })).toBeVisible();
+  await changed.getByRole("button", { expanded: true }).click();
   await page
     .getByRole("button", { name: "查看 ui.bundle 中的资源", exact: true })
     .click();

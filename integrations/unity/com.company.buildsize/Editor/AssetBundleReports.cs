@@ -26,7 +26,7 @@ namespace BuildSize.Editor
             public string[] Assets;
             public string EncryptedSource;
 
-            public object ToJson(string runId)
+            public object ToJson(string runId, ref int measured)
             {
                 var result = new Dictionary<string, object>
                 {
@@ -37,7 +37,11 @@ namespace BuildSize.Editor
                     { "asset_paths", Assets },
                 };
                 var sizes = BundlePackedSizes.ForAssets(runId, Sha256, EncryptedSource, Assets);
-                if (sizes != null && sizes.Count > 0) result.Add("asset_packed_bytes", sizes);
+                if (sizes != null && sizes.Count > 0)
+                {
+                    result.Add("asset_packed_bytes", sizes);
+                    measured += sizes.Count;
+                }
                 return result;
             }
         }
@@ -104,7 +108,17 @@ namespace BuildSize.Editor
                     warnings.Add("BUILDSIZE_BUNDLE_REPORT_UNAVAILABLE: " + error.GetType().Name);
                 }
             }
-            return rows.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Value.ToJson(runId)).ToList();
+            bool captured = rows.Count > 0 && BundlePackedSizes.Restore(runId, target);
+            int measured = 0;
+            var result = new List<object>(rows.Count);
+            foreach (var item in rows.OrderBy(item => item.Key, StringComparer.Ordinal))
+                result.Add(item.Value.ToJson(runId, ref measured));
+            if (measured < assetCount)
+            {
+                string reason = captured ? "PARTIAL_MAPPING" : "NO_REPORT";
+                warnings.Add($"BUILDSIZE_BUNDLE_SIZES_{reason}: {measured}/{assetCount}");
+            }
+            return result;
         }
 
         static void ReadYooPackage(string projectRoot, string target, string streaming, string package,

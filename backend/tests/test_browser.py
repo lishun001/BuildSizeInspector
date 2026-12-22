@@ -36,7 +36,14 @@ def bundle_report(bundle_path: str, content: bytes, sizes: dict[str, int]) -> di
             "content_sha256": hashlib.sha256(content).hexdigest(),
             "asset_paths": [*sizes, "Assets/UI/Unknown.prefab"],
             "asset_packed_bytes": sizes,
-        }
+        },
+        {
+            "source": "yooasset",
+            "name": "same-paths.bundle",
+            "apk_path": "assets/yoo/GamePackage/same-paths.bundle",
+            "content_sha256": hashlib.sha256(b"peak-" + content).hexdigest(),
+            "asset_paths": ["Assets/UI/PeakLevel.png"],
+        },
     ]
     return {"unity_report": report}
 
@@ -57,6 +64,7 @@ def test_real_browser_flows(pipeline: Harness):
         "classes.dex": b"dex",
         "assets/stable.bundle": b"bundle",
         base_bundle_path: base_bundle_content,
+        "assets/yoo/GamePackage/same-paths.bundle": b"peak-" + base_bundle_content,
     }
     first, job = submit(
         h,
@@ -92,6 +100,7 @@ def test_real_browser_flows(pipeline: Harness):
         "assets/stable.bundle": b"bundle",
         "assets/custom-packed": b"UnityFS\0bundle",
         target_bundle_path: target_bundle_content,
+        "assets/yoo/GamePackage/same-paths.bundle": b"peak-" + target_bundle_content,
         "kotlin/kotlin.kotlin_builtins": b"kotlin",
         "lib/arm64-v8a/native.so": b"native",
         **{f"assets/page-{index:02}.bin": b"x" for index in range(30)},

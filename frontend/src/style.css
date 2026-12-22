@@ -403,6 +403,9 @@ pre {
   font-weight: 650;
   text-align: start;
 }
+.ant-table-expanded-row .bundle-details {
+  max-width: calc(100vw - 2 * var(--gutter) - 56px);
+}
 .bundle-resource-list {
   display: grid;
   gap: 8px;

@@ -62,7 +62,7 @@ public static class BuildSizeValidation
             Environment.SetEnvironmentVariable("BUILDSIZE_RUN_ID", runId);
             Environment.SetEnvironmentVariable("BUILDSIZE_REPORT_DIR", directory);
             Environment.SetEnvironmentVariable("BUILDSIZE_EXPORT_MODE", iteration == 0 ? "explicit" : "callback");
-            PrepareBundleFixture(runId);
+            PrepareBundleFixture(runId, iteration == 1);
             PlayerSettings.Android.bundleVersionCode = iteration + 1;
             var options = new BuildPlayerOptions { scenes = new[] { ScenePath }, target = BuildTarget.Android,
                 locationPathName = Path.Combine(directory, "fixture.apk"), options = BuildOptions.None };
@@ -88,7 +88,7 @@ public static class BuildSizeValidation
         UnityEngine.Debug.Log("BuildSize real Android validation completed; texture GUID=" + guid);
     }
 
-    static void PrepareBundleFixture(string runId)
+    static void PrepareBundleFixture(string runId, bool retireCache)
     {
         const string bundleName = "fixture.bundle";
         const string packageName = "BuildSizeFixture";
@@ -96,6 +96,7 @@ public static class BuildSizeValidation
         string output = Path.Combine(projectRoot, "Bundles", "Android", packageName, "OutputCache");
         Directory.CreateDirectory(output);
         var map = new[] { new AssetBundleBuild { assetBundleName = bundleName, assetNames = new[] { TexturePath } } };
+        var startedUtc = DateTime.UtcNow;
         if (!BuildPipeline.BuildAssetBundles(output, map, BuildAssetBundleOptions.ForceRebuildAssetBundle, BuildTarget.Android))
             throw new InvalidOperationException("真实 AssetBundle 构建失败");
 
@@ -128,5 +129,17 @@ public static class BuildSizeValidation
         BoundedJson.Commit(BoundedJson.WriteTemporary(reportDir, report),
             Path.Combine(reportDir, $"BuildReport_{packageName}_{runId}.json"));
         AssetDatabase.Refresh();
+        if (retireCache)
+        {
+            if (BundlePackedSizes.CaptureAfterBuild(BuildTarget.Android, reportDir, startedUtc))
+                throw new InvalidOperationException("错误接受了其他目录的 Bundle 报告");
+            if (BundlePackedSizes.CaptureAfterBuild(BuildTarget.Android, output, DateTime.UtcNow))
+                throw new InvalidOperationException("错误接受了旧的 Bundle 报告");
+            if (!BundlePackedSizes.CaptureAfterBuild(BuildTarget.Android, output, startedUtc))
+                throw new InvalidOperationException("未能在 Bundle 构建后采集资源大小");
+            // 模拟 YooAsset 完成后、Player 构建开始前原始输出已不可用。
+            File.Move(file, Path.Combine(reportDir, bundleName));
+            File.Move(encrypted, Path.Combine(reportDir, bundleName + ".encrypt"));
+        }
     }
 }

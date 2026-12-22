@@ -44,7 +44,19 @@ BUILDSIZE_IMPORTER_COLLECTION=true
 
 GemCrew 使用的 YooAsset 2.1 默认布局可自动采集。导出器从 `Assets/StreamingAssets/yoo/<包名>/` 读取版本标记，在 `Bundles/Android/<包名>/<版本>/BuildReport_<包名>_<版本>.json` 查找同版本报告，并只登记复制到 StreamingAssets 的文件。异常会写入 Unity 报告的警告。
 
-0.2.0 起，先更新服务端、Worker 和使用中的提交客户端，再更新 Editor 包。开启采集时，在构建 Player 前设置本次 `BUILDSIZE_RUN_ID`、`BUILDSIZE_REPORT_DIR`。同一 Editor 中先构建 Bundle 再构建 Player，保留 Bundle 原始输出。YooAsset 2.1 加密包还需保留同一 `OutputCache` 中的 `.encrypt` 产物。导出器会在 Player 构建开始时读取仍可用的 Bundle 构建报告，按路径汇总对象和流式数据的 `packedSize`，写入 `asset_bundles[].asset_packed_bytes`。
+0.2.0 起，先更新服务端、Worker 和使用中的提交客户端，再更新 Editor 包。开启采集时，在构建 Bundle 前设置本次 `BUILDSIZE_RUN_ID`、`BUILDSIZE_REPORT_DIR`。同一 Editor 中先构建 Bundle 再构建 Player，按路径汇总对象和流式数据的 `packedSize`，写入 `asset_bundles[].asset_packed_bytes`。
+
+0.2.1 起，使用 YooAsset 2.1 内置管线时，在调用 `pipeline.Run` 前记录 UTC 时间，成功后立即采集，避免 Player 覆盖报告或中途释放缓存。原始 Bundle 和同目录的加密产物 `.encrypt` 需保留到这一步。GemCrew 可在 `GameBuildDelegate.BuildYooAsset` 的成功分支接入。
+
+```csharp
+var startedUtc = System.DateTime.UtcNow;
+var buildResult = pipeline.Run(buildParameters, true);
+if (buildResult.Success && buildParameters.BuildTarget == UnityEditor.BuildTarget.Android)
+    BuildSize.Editor.BundlePackedSizes.CaptureAfterBuild(
+        buildParameters.BuildTarget, buildParameters.GetPipelineOutputDirectory(), startedUtc);
+```
+
+沿用原构建结果和失败处理。采集失败会告警。报告中 `BUILDSIZE_BUNDLE_SIZES_NO_REPORT` 表示没有可用的大小快照，`BUILDSIZE_BUNDLE_SIZES_PARTIAL_MAPPING` 表示有未匹配到大小的资源，后面的数字是已匹配路径数和清单路径总数。
 
 两次构建都采集到大小后，可在「版本对比 → Unity 资源」点击 Bundle 名称查看逐项增减。复用旧包、跨 Editor 构建、输出文件已清理或证据不足时，未采集项保留未知。仅重分析旧的路径清单无法补齐这些数值。
 

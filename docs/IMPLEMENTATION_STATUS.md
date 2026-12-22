@@ -1,6 +1,15 @@
 # 实施状态
 
-更新日期：2026-12-18，Asia/Shanghai。
+更新日期：2026-12-22，Asia/Shanghai。
+
+## M3 / M5 Bundle 全行展开与构建报告交接
+
+- GemCrew #98 → #99 的 25 个变化 Bundle 中有 18 个路径集合相同，旧版只允许其余 7 个展开。两份 0.2.0 原始报告均缺少逐资源大小。所有行现可按需展开，与名称抽屉共用搜索、分页、基线、目标和大小对比。旧报告显示资源路径和大小缺失提示。
+- 0.2.1 在 YooAsset 成功后立即校验并保存本次 Bundle 报告的大小，按运行 ID 和平台交给 Player 回调。缺失或部分匹配时记录覆盖警告。GemCrew 当前分支的接入改动仅在本地，见 [ADR-011](adr/ADR-011-bundle-resource-sizes.md)。
+- 用 GemCrew 本机保存的 12 月 9 日报告回放，Unity 将报告标记为持久化对象，旧扫描会排除它。新入口匹配 271 个 Bundle 中的 267 个，1,699 条路径中有 1,694 条取得大小，普通与加密文件结果一致。另 3 个场景、2 张编辑器图标保留未知。跨运行 ID 的读取被拒绝。#99 现场报告生命周期缺乏日志，无法确认当时是哪一步丢失大小。
+- `make unity-validate` 在隔离工程复现构建 Player 前移走缓存导致旧版缺少大小。修复后 8 项 EditMode 测试与两次 Android 构建通过，普通与模拟加密 Bundle 纹理分别为 4,316 和 65,756 bytes，回调和显式结果一致，错误输出目录和过期构建时间均被拒绝。GemCrew `unity recompile` 零错误，`unity command test run --mode editor --filter` 分别运行 ExporterTests、GemCrewShellPackagingTests、GemCrewReferenceMappingTests，共 18 项通过。
+- `make browser-test` 复现旧行没有可见展开按钮，修复后通过。`make test-postgres-container` 通过 208 项，含桌面和窄屏展开及旧报告测试。结果在 `.buildsize/postgres-test-results.xml`，截图在 `.buildsize/bundle-inline.png`。`make lint`、`make typecheck`、`make build`、`git diff --check` 通过。Vite 大包提示和 Impeccable 对增量图零刻度的提示仍存在。
+- NOT_VERIFIED 为 GemCrew 新版正式 APK 和 Jenkins 联调。上线新版采集器后需用两次分别含有资源大小的构建验证增量。原始历史报告无法补算缺失值。
 
 ## M3 / M5 AssetBundle 内资源大小对比
 
