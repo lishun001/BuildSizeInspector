@@ -2,6 +2,12 @@
 
 更新日期：2026-12-22，Asia/Shanghai。
 
+## M5 重复内容证据显示 Unity 原始资源
+
+- 列表与详情从当次比较的冻结修订读取原名。按历史规则筛选 APK 条目，再按精确容器映射和已核验 Bundle 清单查找源路径。项目资源与 Packages 来源分别展示，合并同一条目下同路径的对象类型，保留不同路径、压缩字节和摘要。无法确认来源时展示 APK 路径和缺失提示。整组计量包含截断部分，理论上限按只保留占用最小的一份计算。
+- `uv run --project backend --frozen pytest backend/tests/test_rules_pipeline.py -k duplicate -q --show-capture=no --tb=short` 通过 3 项，`make browser-test` 复现旧版缺少原名后通过。覆盖不同目录下同名资源、多个对象、映射歧义、权限、历史规则和截断。桌面及窄屏截图在 `.buildsize/duplicate-evidence.png` 和 `.buildsize/duplicate-evidence-mobile.png`。
+- `make test-postgres-container` 通过 210 项，报告在 `.buildsize/postgres-test-results.xml`。`make lint`、`make typecheck`、`make build`、`git diff --check` 通过。Vite 已有主包大小提示，Impeccable 只标记了已有的增量图中心刻度线。
+
 ## M3 / M5 Bundle 全行展开与构建报告交接
 
 - GemCrew #98 → #99 的 25 个变化 Bundle 中有 18 个路径集合相同，旧版只允许其余 7 个展开。两份 0.2.0 原始报告均缺少逐资源大小。所有行现可按需展开，与名称抽屉共用搜索、分页、基线、目标和大小对比。旧报告显示资源路径和大小缺失提示。

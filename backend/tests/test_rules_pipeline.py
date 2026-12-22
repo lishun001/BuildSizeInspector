@@ -200,6 +200,20 @@ def test_duplicate_findings_use_only_unity_resources(pipeline: Harness):
         source = detail["evidence"][0]["sources"][0]["value"]
         assert set(source["paths"]) == paths
         assert source["entry_count"] == len(paths)
+        assert source["total_compressed_bytes"] == len(paths) * len(content)
+        assert source["max_saving_bytes"] == (len(paths) - 1) * len(content)
+        entries = {entry["path"]: entry for entry in source["entries"]}
+        assert set(entries) == paths
+        if content == b"mixed":
+            assert entries["assets/export/player-data"]["resources"] == [
+                {"path": "Assets/UI/Background.png", "types": ["UnityEngine.Texture2D"]}
+            ]
+            assert entries["assets/bin/Data/player"]["resources"] == []
+            assert entries["assets/custom/encrypted"]["bundle_name"] == "encrypted"
+            assert entries["assets/custom/encrypted"]["resources"] == [
+                {"path": "Assets/Test.png", "types": []}
+            ]
+            assert item["duplicate_names"] == ["Background.png", "encrypted"]
     changes = h.client.get(f"{url}/changes?category=android_resource", headers=h.headers).json()
     assert {row["path"] for row in changes["items"]} == {
         "res/drawable/browser_forward.png",
@@ -217,6 +231,103 @@ def test_duplicate_findings_use_only_unity_resources(pipeline: Harness):
     legacy = h.client.get(f"/api/v1/findings/{legacy_id}", headers=h.headers).json()
     paths = legacy["evidence"][0]["sources"][0]["value"]["paths"]
     assert "assets/sdk/stats.bundle" in paths and "res/raw/mixed" not in paths
+    assert legacy["evidence"][0]["sources"][0]["value"]["entry_count"] == len(paths)
+
+
+def test_duplicate_names_use_exact_containers_and_group_source_objects(pipeline: Harness):
+    h = pipeline
+    report = json.loads(
+        (Path(__file__).resolve().parents[2] / "examples/unity-report.json").read_text()
+    )
+    report.pop("run_id")
+    containers = []
+    entries = {}
+    for index, short_path in enumerate(["a" * 32, "folder/pack", "ambiguous", "ambiguous"]):
+        entries["assets/bin/Data/" + short_path] = b"matching"
+        source = f"Packages/com.example.pkg{index}/Textures/Shared.png"
+        records = [
+            {
+                "record_index": n,
+                "source_guid": f"{index + 1:032x}",
+                "source_path": source,
+                "asset_type": kind,
+                "packed_bytes": 50,
+            }
+            for n, kind in enumerate(["Texture2D", "Sprite", "Sprite"])
+        ]
+        if index == 1:
+            records.append(
+                {
+                    **records[0],
+                    "record_index": 3,
+                    "source_path": "Assets/音频/Second.wav",
+                    "source_guid": None,
+                    "asset_type": "AudioClip",
+                }
+            )
+        containers.append(
+            {
+                "short_path": short_path,
+                "container_index": index,
+                "overhead_bytes": 0,
+                "entries": records,
+            }
+        )
+    report["containers"] = containers
+    target, job = submit(h, *submission("mapped", entries, reports={"unity_report": report}))
+    run(h, job)
+    comparison = result(h, target)["result"]["comparison_id"]
+    url = f"/api/v1/comparisons/{comparison}/findings?rule_id=DUPLICATE_ENTRY_CONTENT"
+    item = h.client.get(url, headers=h.headers).json()["items"][0]
+    assert set(item["duplicate_names"]) == {"Shared.png", "Second.wav"}
+    detail_url = f"/api/v1/findings/{item['id']}"
+    assert h.client.get(detail_url, headers=h.other_headers).status_code == 404
+    detail = h.client.get(detail_url, headers=h.headers).json()
+    evidence = detail["evidence"][0]["sources"][0]["value"]
+    assert evidence["entry_count"] == 3 and evidence["total_compressed_bytes"] == 24
+    first, second, ambiguous = evidence["entries"]
+    assert first["compressed_bytes"] == 8
+    assert first["resources"] == [
+        {"path": "Packages/com.example.pkg0/Textures/Shared.png", "types": ["Sprite", "Texture2D"]}
+    ]
+    assert {r["path"] for r in second["resources"]} == {
+        "Packages/com.example.pkg1/Textures/Shared.png",
+        "Assets/音频/Second.wav",
+    }
+    assert ambiguous["resources"] == []
+
+
+def test_duplicate_preview_limits_do_not_change_totals(pipeline: Harness):
+    h = pipeline
+    entries = {f"assets/bin/Data/file{i}": b"same" for i in range(52)}
+    report = json.loads(
+        (Path(__file__).resolve().parents[2] / "examples/unity-report.json").read_text()
+    )
+    report.pop("run_id")
+    container = report["containers"][0]
+    container["short_path"] = "file0"
+    container["entries"] = [
+        {
+            **container["entries"][0],
+            "record_index": i,
+            "source_guid": None,
+            "source_path": f"Assets/item{i}.png",
+        }
+        for i in range(21)
+    ]
+    target, job = submit(h, *submission("large", entries, reports={"unity_report": report}))
+    run(h, job)
+    comparison = result(h, target)["result"]["comparison_id"]
+    url = f"/api/v1/comparisons/{comparison}/findings?rule_id=DUPLICATE_ENTRY_CONTENT"
+    item = h.client.get(url, headers=h.headers).json()["items"][0]
+    assert len(item["duplicate_names"]) == 3
+    detail = h.client.get(f"/api/v1/findings/{item['id']}", headers=h.headers).json()
+    value = detail["evidence"][0]["sources"][0]["value"]
+    assert value["entry_count"] == 52 and value["paths_truncated"]
+    assert len(value["entries"]) == len(value["paths"]) == 50
+    assert value["total_compressed_bytes"] == 208 and value["max_saving_bytes"] == 204
+    assert len(value["entries"][0]["resources"]) == 20
+    assert value["entries"][0]["resources_truncated"]
 
 
 def test_concurrent_rule_updates_keep_one_version(pipeline: Harness):

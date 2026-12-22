@@ -45,6 +45,7 @@ import type {
   BundleResourceChange,
   Change,
   Comparison,
+  DuplicateEvidence,
   Entry,
   EvidenceDetail,
   FindingItem,
@@ -1507,6 +1508,124 @@ function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
   );
 }
 
+function findingTitle(item: FindingItem) {
+  return item.duplicate_names?.length
+    ? `重复内容 · ${item.duplicate_names.join("、")}`
+    : item.finding.title;
+}
+
+function EvidenceLocator({
+  proof,
+}: {
+  proof: EvidenceDetail["evidence"][number];
+}) {
+  const hashes = (
+    <>
+      <code>{proof.locator}</code>
+      {proof.artifact_sha256 && (
+        <Typography.Paragraph copyable>
+          {proof.artifact_sha256}
+        </Typography.Paragraph>
+      )}
+    </>
+  );
+  return proof.locator.startsWith("content_sha256:") ? (
+    <details>
+      <summary>查看内容和 APK 的 SHA-256</summary>
+      {hashes}
+    </details>
+  ) : (
+    hashes
+  );
+}
+
+function isDuplicateEvidence(value: unknown): value is DuplicateEvidence {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "entries" in value &&
+    Array.isArray(value.entries) &&
+    "total_compressed_bytes" in value
+  );
+}
+
+function DuplicateSize({ value }: { value: number }) {
+  return (
+    <span className="duplicate-size">
+      <Bytes value={value} />
+      <span className="muted">{value.toLocaleString("zh-CN")} bytes</span>
+    </span>
+  );
+}
+
+function DuplicateSources({ data }: { data: DuplicateEvidence }) {
+  return (
+    <div className="duplicate-sources">
+      <div className="duplicate-line">
+        <strong>{data.entry_count} 个条目的压缩占用</strong>
+        <DuplicateSize value={data.total_compressed_bytes} />
+      </div>
+      <div className="duplicate-line">
+        <span>理论最多可减少</span>
+        <DuplicateSize value={data.max_saving_bytes} />
+      </div>
+      <p className="muted">
+        假设只保留压缩占用最小的一份。合并前需核对各路径的加载和引用关系。
+      </p>
+      {data.entries.map((entry) => (
+        <div key={entry.path} className="duplicate-entry">
+          <div className="duplicate-line">
+            <strong>
+              {entry.bundle_name ||
+                (entry.resources.length === 1 && !entry.resources_truncated
+                  ? entry.resources[0].path.split("/").pop()
+                  : entry.resources.length
+                    ? "多资源容器"
+                    : "APK 条目")}
+            </strong>
+            <DuplicateSize value={entry.compressed_bytes} />
+          </div>
+          {entry.resources.map((resource) => {
+            const [root, packageName] = resource.path.split("/", 2);
+            return (
+              <div key={resource.path} className="duplicate-source">
+                <Space wrap>
+                  {root === "Packages" && packageName && (
+                    <strong>{packageName}</strong>
+                  )}
+                  {root === "Assets" && <strong>项目资源</strong>}
+                  <span className="muted">
+                    {resource.types
+                      .map((t) => t.replace(/^UnityEngine\./, ""))
+                      .join("、")}
+                  </span>
+                </Space>
+                <code>{resource.path}</code>
+              </div>
+            );
+          })}
+          {!entry.resources.length && (
+            <p className="muted">本次构建缺少可确认的 Unity 源路径。</p>
+          )}
+          {entry.resources_truncated && (
+            <p className="muted">
+              仅显示前 {entry.resources.length} 条源路径。
+            </p>
+          )}
+          <div className="muted">
+            APK 路径 <code>{entry.path}</code>
+          </div>
+        </div>
+      ))}
+      {data.paths_truncated && (
+        <p className="muted">
+          仅显示前 {data.entries.length} 个条目，合计包含全部匹配条目。
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ComparisonPage() {
   const { id } = useParams();
   const { params, change, offset } = useFilters();
@@ -1930,15 +2049,23 @@ function ComparisonPage() {
                           {item.finding.rule_id} · v{item.finding.rule_version}
                         </span>
                       </Space>
-                      <h3>{item.finding.title}</h3>
+                      <h3>{findingTitle(item)}</h3>
                       <p>{item.finding.explanation}</p>
-                      <code>{item.finding.subject.key}</code>
-                      <p>
-                        {item.finding.metric}{" "}
-                        {item.finding.delta_bytes !== null && (
-                          <Bytes value={item.finding.delta_bytes} delta />
-                        )}
-                      </p>
+                      {item.finding.rule_id === "DUPLICATE_ENTRY_CONTENT" ? (
+                        <p>
+                          <code>{item.finding.subject.key}</code>
+                        </p>
+                      ) : (
+                        <>
+                          <code>{item.finding.subject.key}</code>
+                          <p>
+                            {item.finding.metric}{" "}
+                            {item.finding.delta_bytes !== null && (
+                              <Bytes value={item.finding.delta_bytes} delta />
+                            )}
+                          </p>
+                        </>
+                      )}
                       <Button onClick={() => setSelected(item.id)}>
                         查看证据
                       </Button>
@@ -1982,19 +2109,14 @@ function ComparisonPage() {
         ) : (
           detail.data && (
             <>
-              <h2>{detail.data.finding.title}</h2>
+              <h2 className="finding-title">{findingTitle(detail.data)}</h2>
               <Status value={detail.data.finding.confidence} />
               <Status value={detail.data.finding.review_state} />
               <p>{detail.data.finding.explanation}</p>
               {detail.data.evidence.map((e, i) => (
                 <Card key={i} title={`证据 ${i + 1} · ${e.artifact_role}`}>
                   <p>{e.summary}</p>
-                  <code>{e.locator}</code>
-                  {e.artifact_sha256 && (
-                    <Typography.Paragraph copyable>
-                      {e.artifact_sha256}
-                    </Typography.Paragraph>
-                  )}
+                  <EvidenceLocator proof={e} />
                   {e.sources.map((s, n) => (
                     <section key={n}>
                       <Link to={`/builds/${s.build_id}`}>
@@ -2007,7 +2129,11 @@ function ComparisonPage() {
                           · <a href={s.download_url}>下载原始证据</a>
                         </>
                       )}
-                      <Json value={s.value} />
+                      {isDuplicateEvidence(s.value) ? (
+                        <DuplicateSources data={s.value} />
+                      ) : (
+                        <Json value={s.value} />
+                      )}
                     </section>
                   ))}
                 </Card>

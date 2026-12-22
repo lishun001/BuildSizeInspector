@@ -23,11 +23,33 @@ from test_retention import age
 from buildsize.jobs.dispatcher import dispatch_once
 
 ROOT = Path(__file__).resolve().parents[2]
+ICON_COPIES = {
+    "1" * 32: "Packages/com.example.menu/UI/徽章.png",
+    "2" * 32: "Assets/Store/Icons/徽章.png",
+}
 
 
 def bundle_report(bundle_path: str, content: bytes, sizes: dict[str, int]) -> dict[str, dict]:
     report = json.loads((ROOT / "examples/unity-report.json").read_text())
     report.pop("run_id")
+    for index, (guid, path) in enumerate(ICON_COPIES.items(), start=1):
+        report["containers"].append(
+            {
+                "container_index": index,
+                "short_path": guid,
+                "overhead_bytes": 0,
+                "entries": [
+                    {
+                        "record_index": n,
+                        "source_guid": guid,
+                        "source_path": path,
+                        "asset_type": kind,
+                        "packed_bytes": 512,
+                    }
+                    for n, kind in enumerate(["UnityEngine.Sprite", "UnityEngine.Texture2D"])
+                ],
+            }
+        )
     report["asset_bundles"] = [
         {
             "source": "yooasset",
@@ -60,6 +82,7 @@ def test_real_browser_flows(pipeline: Harness):
     base_bundle_path = f"assets/yoo/GamePackage/ui_{'a' * 32}.bundle"
     base_bundle_content = b"old-bundle"
     base_entries = {
+        **{f"assets/bin/Data/{guid}": b"icon" * 4096 for guid in ICON_COPIES},
         "assets/base": b"a" * (1024 * 1024),
         "classes.dex": b"dex",
         "assets/stable.bundle": b"bundle",
@@ -95,6 +118,7 @@ def test_real_browser_flows(pipeline: Harness):
     target_bundle_path = f"assets/yoo/GamePackage/ui_{'b' * 32}.bundle"
     target_bundle_content = b"new-bundle-and-content"
     target_entries = {
+        **{f"assets/bin/Data/{guid}": b"icon" * 4096 for guid in ICON_COPIES},
         path: b"a" * 100,
         "classes.dex": b"dex",
         "assets/stable.bundle": b"bundle",

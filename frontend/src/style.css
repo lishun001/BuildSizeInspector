@@ -600,6 +600,40 @@ pre {
 .finding p {
   margin: 8px 0;
 }
+.finding-title,
+.duplicate-sources {
+  overflow-wrap: anywhere;
+}
+.duplicate-sources {
+  margin-block: 18px;
+}
+.duplicate-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.duplicate-line + .duplicate-line {
+  margin-top: 8px;
+}
+.duplicate-size {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.duplicate-entry {
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+.duplicate-source {
+  margin-block: 6px 10px;
+}
+.duplicate-source > code {
+  display: block;
+  margin-top: 3px;
+}
 .loading {
   min-height: 104px;
   padding: 20px;

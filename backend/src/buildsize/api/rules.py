@@ -6,7 +6,6 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
 
 from buildsize.analyzers.unity_report import preview_settings
 from buildsize.api.builds import comparison_access
@@ -28,16 +27,10 @@ from buildsize.db.models import (
 from buildsize.domain.contracts import BuildMeta, Contract
 from buildsize.domain.errors import BuildSizeError
 from buildsize.rules.config import RuleSettings
-from buildsize.rules.engine import (
-    DUPLICATE_IGNORED_PREFIX,
-    RES_EXCLUSION_RULE_VERSION,
-    UNITY_DUPLICATE_RULE_VERSION,
-    is_unity_duplicate_path,
-)
 from buildsize.services.builds import audit, authorized_build
 from buildsize.services.common import aware
 from buildsize.services.comparisons import compatibility
-from buildsize.services.rules import current_settings, unity_resource_paths
+from buildsize.services.rules import current_settings, duplicate_evidence
 
 router = APIRouter(prefix="/api/v1")
 
@@ -118,8 +111,19 @@ def findings(
     rows = db.scalars(
         query.order_by(FindingRow.rule_id, FindingRow.finding_key).offset(offset).limit(limit + 1)
     ).all()
+    page = rows[:limit]
+    versions = {
+        row.subject_key.removeprefix("content_sha256:"): row.payload["rule_version"]
+        for row in page
+        if row.rule_id == "DUPLICATE_ENTRY_CONTENT"
+    }
+    revision = db.get(AnalysisRevision, comparison.target_revision_id) if versions else None
+    groups = duplicate_evidence(db, revision, versions) if revision else {}
     return {
-        "items": [finding_view(row) for row in rows[:limit]],
+        "items": [
+            finding_view(row, groups.get(row.subject_key.removeprefix("content_sha256:")))
+            for row in page
+        ],
         "next_offset": offset + limit if len(rows) > limit else None,
         "rules_version": comparison.rules_version,
         "rules_snapshot": comparison.rules_snapshot,
@@ -127,12 +131,15 @@ def findings(
     }
 
 
-def finding_view(row: FindingRow) -> dict[str, Any]:
-    return {
+def finding_view(row: FindingRow, duplicate: dict[str, Any] | None = None) -> dict[str, Any]:
+    view = {
         "id": str(row.id),
         "review_version": row.review_version,
         "finding": {**row.payload, "review_state": row.review_state},
     }
+    if duplicate and row.rule_id == "DUPLICATE_ENTRY_CONTENT":
+        view["duplicate_names"] = duplicate_names(duplicate)
+    return view
 
 
 def finding_access(db: DB, actor: Auth, finding_id: uuid.UUID) -> tuple[FindingRow, Comparison]:
@@ -142,41 +149,15 @@ def finding_access(db: DB, actor: Auth, finding_id: uuid.UUID) -> tuple[FindingR
     return row, comparison_access(db, actor, row.comparison_id)
 
 
-def duplicate_paths(
-    db: Session, revision: AnalysisRevision, digest: str, rule_version: str | None
-) -> dict[str, Any]:
-    query = select(ApkEntryRow).where(
-        ApkEntryRow.revision_id == revision.id, ApkEntryRow.content_sha256 == digest
-    )
-    if rule_version in {RES_EXCLUSION_RULE_VERSION, UNITY_DUPLICATE_RULE_VERSION}:
-        query = query.where(ApkEntryRow.is_directory.is_(False), ApkEntryRow.uncompressed_bytes > 0)
-    if rule_version == UNITY_DUPLICATE_RULE_VERSION:
-        unity_paths = unity_resource_paths(db, revision)
-        candidates = db.execute(
-            query.with_only_columns(ApkEntryRow.normalized_path, ApkEntryRow.category)
-            .where(ApkEntryRow.normalized_path.startswith("assets/", autoescape=True))
-            .order_by(ApkEntryRow.entry_index)
-            .execution_options(yield_per=500)
-        )
-        paths: list[str] = []
-        count = 0
-        for path, category in candidates:
-            if is_unity_duplicate_path(path, category, unity_paths):
-                count += 1
-                if len(paths) < 50:
-                    paths.append(path)
-        return {"paths": paths, "paths_truncated": count > len(paths), "entry_count": count}
-    if rule_version == RES_EXCLUSION_RULE_VERSION:
-        query = query.where(
-            func.substr(ApkEntryRow.normalized_path, 1, len(DUPLICATE_IGNORED_PREFIX))
-            != DUPLICATE_IGNORED_PREFIX
-        )
-    entries = db.scalars(query.order_by(ApkEntryRow.entry_index).limit(51)).all()
-    return {
-        "paths": [entry.normalized_path for entry in entries[:50]],
-        "paths_truncated": len(entries) > 50,
-        "entry_count": db.scalar(select(func.count()).select_from(query.subquery())),
-    }
+def duplicate_names(group: dict[str, Any]) -> list[str]:
+    names: dict[str, None] = {}
+    for entry in group["entries"]:
+        if entry["bundle_name"]:
+            names[entry["bundle_name"]] = None
+        else:
+            for resource in entry["resources"]:
+                names[resource["path"].rsplit("/", 1)[-1]] = None
+    return list(names)[:3]
 
 
 @router.get("/findings/{finding_id}")
@@ -195,6 +176,7 @@ def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]
         ).tuples()
     )
     proofs = []
+    duplicate = None
     for proof in row.payload["evidence"]:
         locator = proof["locator"]
         resolved = []
@@ -235,7 +217,9 @@ def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]
                         if row.rule_id == "DUPLICATE_ENTRY_CONTENT"
                         else None
                     )
-                    detail = duplicate_paths(db, revision, digest, version)
+                    detail = duplicate_evidence(db, revision, {digest: version}).get(digest)
+                    if revision.id == comparison.target_revision_id:
+                        duplicate = detail
                 resolved.append(
                     {
                         "build_id": str(build.id),
@@ -315,7 +299,7 @@ def finding_detail(finding_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]
                 }
             )
         proofs.append({**proof, "sources": resolved})
-    return {**finding_view(row), "comparison_id": str(comparison.id), "evidence": proofs}
+    return {**finding_view(row, duplicate), "comparison_id": str(comparison.id), "evidence": proofs}
 
 
 class Review(Contract):

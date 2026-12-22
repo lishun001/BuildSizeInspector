@@ -1,5 +1,6 @@
 """配置仅追加版本，比较冻结配置；findings 在 fencing 事务内写入。"""
 
+from collections import defaultdict
 from typing import Any
 
 from sqlalchemy import select
@@ -7,19 +8,31 @@ from sqlalchemy.orm import Session
 
 from buildsize.db.models import (
     AnalysisRevision,
+    ApkEntryRow,
     Comparison,
     FindingRow,
     Project,
     RuleConfigRow,
     UnityChangeRow,
     UnityContainerRow,
+    UnityRecordRow,
 )
 from buildsize.domain.apk import ApkSnapshot
 from buildsize.domain.contracts import BuildMeta
 from buildsize.rules.config import RuleSettings
-from buildsize.rules.engine import RuleInput, evaluate
+from buildsize.rules.engine import (
+    DUPLICATE_IGNORED_PREFIX,
+    RES_EXCLUSION_RULE_VERSION,
+    UNITY_DUPLICATE_RULE_VERSION,
+    RuleInput,
+    evaluate,
+    is_unity_duplicate_path,
+)
 from buildsize.services.bundles import registered_paths
 from buildsize.services.common import fingerprint
+
+DUPLICATE_PATH_LIMIT = 50
+SOURCE_PATH_LIMIT = 20
 
 
 def current_settings(db: Session, project: Project) -> RuleSettings:
@@ -50,6 +63,123 @@ def unity_resource_paths(db: Session, revision: AnalysisRevision) -> set[str]:
     ):
         paths.update(container_paths)
     return paths
+
+
+def _entry_resources(
+    db: Session, revision: AnalysisRevision, paths: set[str]
+) -> dict[str, dict[str, Any]]:
+    # 只接受冻结修订中的精确容器映射。路径相同的多个序列化对象共用一条来源。
+    by_path: dict[str, dict[str, set[str]]] = defaultdict(dict)
+    truncated: set[str] = set()
+    apk_path = UnityContainerRow.apk_paths[0].as_string()
+    query = (
+        select(apk_path, UnityRecordRow.source_path, UnityRecordRow.asset_type)
+        .select_from(UnityContainerRow)
+        .join(UnityRecordRow, UnityRecordRow.container_id == UnityContainerRow.id)
+        .where(
+            UnityContainerRow.revision_id == revision.id,
+            UnityContainerRow.mapping_state == "exact",
+            apk_path.in_(paths),
+            UnityRecordRow.source_path.is_not(None),
+            UnityRecordRow.source_path != "",
+        )
+        .order_by(UnityContainerRow.container_index, UnityRecordRow.record_index)
+        .execution_options(yield_per=500)
+    )
+
+    def add_source(path: str, source: str, asset_type: str | None) -> None:
+        resources = by_path[path]
+        if len(resources) >= SOURCE_PATH_LIMIT and source not in resources:
+            truncated.add(path)
+            return
+        types = resources.setdefault(source, set())
+        if asset_type:
+            types.add(asset_type)
+
+    for path, source, asset_type in db.execute(query):
+        add_source(path, source, asset_type)
+
+    bundles = {
+        bundle["apk_path"]: bundle
+        for bundle in (revision.summary or {}).get("asset_bundles", ())
+        if bundle["apk_path"] in paths
+    }
+    for path, bundle in bundles.items():
+        for source in bundle["asset_paths"]:
+            add_source(path, source, None)
+    return {
+        path: {
+            "bundle_name": bundles[path]["name"] if path in bundles else None,
+            "resources": [
+                {"path": source, "types": sorted(types)} for source, types in by_path[path].items()
+            ],
+            "resources_truncated": path in truncated,
+        }
+        for path in paths
+    }
+
+
+def duplicate_evidence(
+    db: Session, revision: AnalysisRevision, versions: dict[str, str | None]
+) -> dict[str, dict[str, Any]]:
+    # 一次读取本页重复组，按各自生成时的规则过滤。展示截断不影响整组计量。
+    unity_paths = (
+        unity_resource_paths(db, revision)
+        if UNITY_DUPLICATE_RULE_VERSION in versions.values()
+        else set()
+    )
+    query = (
+        select(
+            ApkEntryRow.content_sha256,
+            ApkEntryRow.normalized_path,
+            ApkEntryRow.category,
+            ApkEntryRow.is_directory,
+            ApkEntryRow.uncompressed_bytes,
+            ApkEntryRow.compressed_bytes,
+        )
+        .where(
+            ApkEntryRow.revision_id == revision.id, ApkEntryRow.content_sha256.in_(versions.keys())
+        )
+        .order_by(ApkEntryRow.entry_index)
+        .execution_options(yield_per=500)
+    )
+    groups: dict[str, dict[str, Any]] = {}
+    for digest, path, category, directory, size, compressed in db.execute(query):
+        version = versions[digest]
+        if version in {RES_EXCLUSION_RULE_VERSION, UNITY_DUPLICATE_RULE_VERSION} and (
+            directory or not size
+        ):
+            continue
+        if version == UNITY_DUPLICATE_RULE_VERSION and not is_unity_duplicate_path(
+            path, category, unity_paths
+        ):
+            continue
+        if version == RES_EXCLUSION_RULE_VERSION and path.startswith(DUPLICATE_IGNORED_PREFIX):
+            continue
+        group = groups.setdefault(
+            digest,
+            {
+                "entries": [],
+                "entry_count": 0,
+                "total_compressed_bytes": 0,
+                "smallest": compressed,
+            },
+        )
+        group["entry_count"] += 1
+        group["total_compressed_bytes"] += compressed
+        group["smallest"] = min(group["smallest"], compressed)
+        if len(group["entries"]) < DUPLICATE_PATH_LIMIT:
+            group["entries"].append({"path": path, "compressed_bytes": compressed})
+
+    paths = {entry["path"] for group in groups.values() for entry in group["entries"]}
+    resources = _entry_resources(db, revision, paths) if paths else {}
+    for group in groups.values():
+        group["paths"] = [entry["path"] for entry in group["entries"]]
+        group["paths_truncated"] = group["entry_count"] > len(group["paths"])
+        group["max_saving_bytes"] = group["total_compressed_bytes"] - group.pop("smallest")
+        for entry in group["entries"]:
+            entry.update(resources[entry["path"]])
+    return groups
 
 
 def persist_findings(

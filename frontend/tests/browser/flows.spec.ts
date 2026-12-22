@@ -285,6 +285,38 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(
     page.getByText("数据层或来源证据不完整", { exact: true }),
   ).toBeVisible();
+  const duplicate = page.getByRole("article").filter({ hasText: "徽章.png" });
+  await duplicate.getByRole("button", { name: "查看证据" }).click();
+  await expect(
+    drawer.getByText("Packages/com.example.menu/UI/徽章.png", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByText("Assets/Store/Icons/徽章.png", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByText("com.example.menu", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    drawer.getByText("Sprite、Texture2D", { exact: true }),
+  ).toHaveCount(2);
+  await expect(drawer.getByText("32,768 bytes", { exact: true })).toBeVisible();
+  await expect(
+    drawer.getByText("assets/bin/Data/" + "1".repeat(32), { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "../.buildsize/duplicate-evidence.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => drawer.evaluate((el) => el.scrollWidth <= window.innerWidth))
+    .toBe(true);
+  await page.screenshot({
+    path: "../.buildsize/duplicate-evidence-mobile.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await drawer.getByRole("button", { name: "关闭" }).click();
   await page.goto(
     `/comparisons/${built.result.comparison_id}?tab=findings&offset=25`,
   );

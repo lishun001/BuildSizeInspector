@@ -112,6 +112,20 @@ export type FindingItem = {
   id: string;
   review_version: number;
   finding: Finding;
+  duplicate_names?: string[];
+};
+export type DuplicateEvidence = {
+  entry_count: number;
+  total_compressed_bytes: number;
+  max_saving_bytes: number;
+  paths_truncated: boolean;
+  entries: {
+    path: string;
+    compressed_bytes: number;
+    bundle_name: string | null;
+    resources: { path: string; types: string[] }[];
+    resources_truncated: boolean;
+  }[];
 };
 export type EvidenceDetail = FindingItem & {
   evidence: {
