@@ -9,7 +9,8 @@
 - 用 GemCrew 本机保存的 12 月 9 日报告回放，Unity 将报告标记为持久化对象，旧扫描会排除它。新入口匹配 271 个 Bundle 中的 267 个，1,699 条路径中有 1,694 条取得大小，普通与加密文件结果一致。另 3 个场景、2 张编辑器图标保留未知。跨运行 ID 的读取被拒绝。#99 现场报告生命周期缺乏日志，无法确认当时是哪一步丢失大小。
 - `make unity-validate` 在隔离工程复现构建 Player 前移走缓存导致旧版缺少大小。修复后 8 项 EditMode 测试与两次 Android 构建通过，普通与模拟加密 Bundle 纹理分别为 4,316 和 65,756 bytes，回调和显式结果一致，错误输出目录和过期构建时间均被拒绝。GemCrew `unity recompile` 零错误，`unity command test run --mode editor --filter` 分别运行 ExporterTests、GemCrewShellPackagingTests、GemCrewReferenceMappingTests，共 18 项通过。
 - `make browser-test` 复现旧行没有可见展开按钮，修复后通过。`make test-postgres-container` 通过 208 项，含桌面和窄屏展开及旧报告测试。结果在 `.buildsize/postgres-test-results.xml`，截图在 `.buildsize/bundle-inline.png`。`make lint`、`make typecheck`、`make build`、`git diff --check` 通过。Vite 大包提示和 Impeccable 对增量图零刻度的提示仍存在。
-- NOT_VERIFIED 为 GemCrew 新版正式 APK 和 Jenkins 联调。上线新版采集器后需用两次分别含有资源大小的构建验证增量。原始历史报告无法补算缺失值。
+- 2026-12-22 内网 Linux 快进至 `be2fb4d`。备份数据库并校验 232 个 Blob，前后清单摘要一致，已有 Web 镜像保留为 `buildsize-web:rollback-5f29b9c-20261222T092704Z`。执行 `docker compose build web` 和 `up -d --no-deps --no-build --wait web`，通过 HTTPS 核对就绪接口、#99 路由、JS 和 CSS 摘要。其余容器 ID 和配置摘要一致。只读复算 #98 → #99，25 行都能取得明细，共 180 个路径条目。Git 暂存快照运行原 `tools/validate_contracts.py` 通过。
+- NOT_VERIFIED 为 GemCrew 新版正式 APK、Jenkins 联调和生产账号登录后的页面操作。上线新版采集器后需用两次分别含有资源大小的构建验证增量。原始历史报告无法补算缺失值。
 
 ## M3 / M5 AssetBundle 内资源大小对比
 
