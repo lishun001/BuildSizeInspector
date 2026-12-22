@@ -7,6 +7,8 @@
 - 列表与详情从当次比较的冻结修订读取原名。按历史规则筛选 APK 条目，再按精确容器映射和已核验 Bundle 清单查找源路径。项目资源与 Packages 来源分别展示，合并同一条目下同路径的对象类型，保留不同路径、压缩字节和摘要。无法确认来源时展示 APK 路径和缺失提示。整组计量包含截断部分，理论上限按只保留占用最小的一份计算。
 - `uv run --project backend --frozen pytest backend/tests/test_rules_pipeline.py -k duplicate -q --show-capture=no --tb=short` 通过 3 项，`make browser-test` 复现旧版缺少原名后通过。覆盖不同目录下同名资源、多个对象、映射歧义、权限、历史规则和截断。桌面及窄屏截图在 `.buildsize/duplicate-evidence.png` 和 `.buildsize/duplicate-evidence-mobile.png`。
 - `make test-postgres-container` 通过 210 项，报告在 `.buildsize/postgres-test-results.xml`。`make lint`、`make typecheck`、`make build`、`git diff --check` 通过。Vite 已有主包大小提示，Impeccable 只标记了已有的增量图中心刻度线。
+- 2026-12-22 Linux 已部署 `5b49f9d`。切换前无活跃上传或待处理任务，保存数据库转储及 236 个 Blob 的校验归档，备份前后清单摘要一致。旧 API 和 Web 镜像保留标签 `rollback-9110026-20261222T115651Z`。更新 API、Worker、Scheduler、Web 后，HTTPS 就绪、页面 JS/CSS 摘要、Celery ping、未登录请求返回 401 均通过。数据库、Redis 容器 ID 和部署配置摘要一致。
+- 新镜像切换前后均只读核对 GemCrew #91 的两组历史重复证据。一个组还原两条不同的 Packages 源路径，各 15,262 bytes，合计 30,524 bytes。另一组为两个未映射的托管资源文件，保留 APK 路径。Git 暂存快照运行原 `tools/validate_contracts.py` 通过。生产账号登录后的界面与备份恢复演练为 NOT_VERIFIED，浏览器交互在隔离环境验证。
 
 ## M3 / M5 Bundle 全行展开与构建报告交接
 
