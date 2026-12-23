@@ -180,6 +180,21 @@
               "maxLength": 1024
             }
           },
+          "dependencies": {
+            "type": ["array", "null"],
+            "maxItems": 10000,
+            "items": {"type": "string", "minLength": 1, "maxLength": 1024}
+          },
+          "asset_dependencies": {
+            "type": ["object", "null"],
+            "maxProperties": 100000,
+            "propertyNames": {"minLength": 1, "maxLength": 1024},
+            "additionalProperties": {
+              "type": "array",
+              "maxItems": 100000,
+              "items": {"type": "string", "minLength": 1, "maxLength": 1024}
+            }
+          },
           "asset_packed_bytes": {
             "type": "object",
             "maxProperties": 100000,

@@ -124,7 +124,9 @@ public static class BuildSizeValidation
                 {{"YooVersion", "2.1.3"}, {"BuildPackageName", packageName}, {"BuildPackageVersion", runId}}},
             {"BundleInfos", new[] {new System.Collections.Generic.Dictionary<string, object>
                 {{"BundleName", bundleName}, {"FileName", bundleName}, {"FileSize", new FileInfo(encrypted).Length}, {"Encrypted", true},
-                 {"AllBuiltinAssets", map[0].assetNames}}}},
+                 {"AllBuiltinAssets", map[0].assetNames}, {"DependBundles", new[] {"shared.bundle"}}}}},
+            {"AssetInfos", new[] {new System.Collections.Generic.Dictionary<string, object>
+                {{"AssetPath", TexturePath}, {"MainBundleName", bundleName}, {"DependAssets", new[] {"Assets/Shared.mat"}}}}},
         };
         BoundedJson.Commit(BoundedJson.WriteTemporary(reportDir, report),
             Path.Combine(reportDir, $"BuildReport_{packageName}_{runId}.json"));

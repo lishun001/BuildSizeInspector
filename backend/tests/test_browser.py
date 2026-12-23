@@ -70,9 +70,12 @@ def bundle_report(bundle_path: str, content: bytes, sizes: dict[str, int]) -> di
     return {"unity_report": report}
 
 
-def test_real_browser_flows(pipeline: Harness):
+def test_real_browser_flows(pipeline: Harness, monkeypatch):
     require_services()
     h = pipeline
+    if os.getenv("BUILDSIZE_LIVE_AI_TEST") != "1":
+        monkeypatch.delenv("BUILDSIZE_AI_MODEL", raising=False)
+        monkeypatch.delenv("BUILDSIZE_AI_API_KEY", raising=False)
     executable = os.getenv("BUILDSIZE_BROWSER_EXECUTABLE")
     if not executable:
         candidate = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -176,7 +179,11 @@ def test_real_browser_flows(pipeline: Harness):
 
     with live_api(h, public_origin=origin) as api_origin, worker(h, queue, pool="prefork"):
         environment = {
-            **os.environ,
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if key not in {"BUILDSIZE_AI_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+            },
             "BUILDSIZE_DEV_API_ORIGIN": api_origin,
             "BUILDSIZE_BROWSER_ORIGIN": origin,
             "BUILDSIZE_BROWSER_FIXTURE": str(fixture),

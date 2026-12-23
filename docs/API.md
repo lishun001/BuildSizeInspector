@@ -98,6 +98,14 @@ publish_state 支持 publishing/published/failed/not_published。published 必�
 
 自动比较在同一项目锁和 fencing 发布事务中冻结基线/规则并写 findings；手动比较在创建时冻结规则。已发布报告不随配置改变；需要新的规则结果应新建比较或重分析。quality_gate 为 PASS/WARN/SKIPPED，absolute_budget_gate 独立，APK 总量类规则 metric=none（因为总量含容器开销）。两类门禁都不使 CI 失败。
 
+## AI 报告和问答
+
+仅限 Web 会话，先校验比较两端的项目权限。写操作带同源 Origin、CSRF 和 UUID 格式的 Idempotency-Key。
+
+- `GET /comparisons/{id}/ai/evidence` 返回本地实测、同组历史及各方向重点样本。按比较 ID 读取冻结的 APK 和 Unity 记录。趋势取目标构建及其之前同兼容组的可用构建，结果中记录实际分析修订。
+- `GET /comparisons/{id}/ai` 返回启用状态、最新成功报告、正在生成或失败的任务和本人最近 10 条问题。轮询 QUEUED 或 RUNNING 直到 SUCCEEDED 或 FAILED。每个结论的引用编号只对应同一条结果中的 evidence 数组。历史结果使用生成时保存的证据。
+- `POST /comparisons/{id}/ai` 提交空对象由管理员生成项目共享报告，提交 `{"question":"这次移除了哪些资源？"}` 由成员提问。返回 202 和任务 ID。重复请求复用任务，同键改问题返回 409。未启用时返回 503 AI_DISABLED。每条问题最长 1,000 字符。
+
 ## M6 保留保护与诊断
 
 BuildState 增加 pinned；产物状态增加 expired_at。过期状态不修改封存清单、长度、SHA 或原始内容身份；已过期引用的下载/重分析返回 410 BLOB_UNAVAILABLE，即便同一 Blob 仍因别的构建被保留。已存可用索引继续用于比较；无引用旧索引清理后为 EXPIRED，指定该修订查询明确 unavailable，不返回伪造空结果。

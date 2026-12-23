@@ -211,6 +211,11 @@ def main() -> int:
                 bundles = json.loads((fixture / "unity-report.json").read_text())["asset_bundles"]
                 if {row["source"] for row in bundles} != {"yooasset", "custom"}:
                     raise RuntimeError("收集到的 Bundle 报告没有覆盖 YooAsset 和自定义构建")
+                yoo = next(row for row in bundles if row["source"] == "yooasset")
+                if yoo.get("dependencies") != ["shared.bundle"] or yoo.get(
+                    "asset_dependencies"
+                ) != {texture: ["Assets/Shared.mat"]}:
+                    raise RuntimeError("YooAsset 依赖与验证清单不符")
                 with zipfile.ZipFile(fixture / "fixture.apk") as apk:
                     for row in bundles:
                         digest = hashlib.sha256(apk.read(row["apk_path"])).hexdigest()

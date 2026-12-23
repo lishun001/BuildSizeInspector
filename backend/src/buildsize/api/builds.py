@@ -338,7 +338,7 @@ def detail(
     value = build_view(db, request.app.state.config, build)
     jobs = db.scalars(
         select(Job)
-        .where(Job.build_id == build.id)
+        .where(Job.build_id == build.id, Job.kind != "ai")
         .order_by(Job.created_at.desc(), Job.id)
         .offset(offset)
         .limit(limit + 1)

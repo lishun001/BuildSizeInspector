@@ -113,6 +113,12 @@ Shell 上报、下载主机配置和 Jenkins 合并示例见 [CI 接入说明](i
 
 完整 Compose 启动、离线备份/空卷恢复与保守清理见 [部署说明](deploy/README.md)。`make benchmark` 可复现明确合成的 500 MiB / 20,000 条目 / 50,000 Unity 记录测量；不将样本结果当作生产 SLA。
 
+## AI 分析
+
+版本对比页的「AI 分析」展示 APK 增长、缩减与净变化，移出项、同组历史和可展开的证据。配置 OpenRouter 后，新比较会自动生成报告，管理员也可给历史比较补生成或重新分析。项目成员可追问新增大文件、压缩优化效果、提交范围或共享依赖。
+
+本地先执行 `make migrate`。在私有 `.env` 中为 API 和 Worker 配置 `BUILDSIZE_AI_MODEL` 与 `BUILDSIZE_AI_API_KEY`，模型须支持 JSON 对象响应。分别启动 `make dev`、`make worker`、`make scheduler` 和 `make web`。留空时只提供本地实测证据。启用范围、费用与数据边界见[运维说明](deploy/README.md#ai-报告与问答)。
+
 ## 基于规格继续开发
 
 平台工程和游戏工程分别维护。修改平台前先阅读 [开发规格](docs/DEVELOPMENT_SPEC.md) 和 [开发任务](docs/TASKS.md)，也可以用 [开发提示词](CODEX_START_PROMPT.md) 启动新的开发会话。
@@ -133,7 +139,7 @@ Shell 上报、下载主机配置和 Jenkins 合并示例见 [CI 接入说明](i
 
 ## 关键决定
 
-首版重点是 APK 精确对账、Unity 报告和 Jenkins 接入，不先做 AI、AAB、IPA 或完整 YooAsset 解析。平台默认 advisory，检测异常不改变原有发包结果。
+首版重点是 APK 精确对账、Unity 报告和 Jenkins 接入。AI 为独立可选扩展，AAB、IPA 和完整 YooAsset 解析仍属于后续范围。平台默认 advisory，检测异常不改变原有发包结果。
 
 自动基线必须兼容；Unity packedSize 与 APK 压缩字节必须分层；原因必须有证据；同构建重试必须幂等。
 

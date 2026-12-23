@@ -589,6 +589,123 @@ pre {
 .project-link:hover .project-open {
   text-decoration: underline;
 }
+.ai-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(330px, 2fr);
+  align-items: start;
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.ai-facts {
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.ai-facts h3 {
+  margin: 24px 0 12px;
+}
+.ai-facts h3:first-child,
+.ai-insight h3 {
+  margin: 0 0 8px;
+}
+.ai-facts .muted,
+.ai-submit .muted {
+  font-size: 13px;
+}
+.ai-balance,
+.ai-submit,
+.ai-insight h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.ai-balance dt {
+  color: var(--muted);
+}
+.ai-balance dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+.ai-insight,
+.ai-turn {
+  padding-block: 16px;
+}
+.ai-insight + .ai-insight,
+.ai-group,
+.ai-turn + .ai-turn {
+  border-top: 1px solid var(--line);
+}
+.ai-turn > strong {
+  display: block;
+  background: var(--accent-soft);
+  padding: 10px 14px;
+  border-radius: 8px;
+}
+.ai-insight p {
+  margin: 6px 0 12px;
+}
+.ai-evidence,
+.ai-group {
+  padding-block: 7px;
+}
+.ai-evidence summary,
+.ai-group > summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.ai-references > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+.ai-shift {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+}
+.ai-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+.ai-group > summary {
+  font-weight: 600;
+}
+.ai-evidence[open] {
+  background: #f6f9f9;
+  padding: 12px;
+  border-radius: 8px;
+}
+.ai-evidence[open] summary {
+  margin-bottom: 8px;
+}
+.ai-evidence pre {
+  margin: 8px 0 0;
+}
+.ai-facts .chart-canvas {
+  height: 182px;
+}
+.ai-submit {
+  margin-top: 10px;
+  align-items: center;
+}
+.ai-submit .muted {
+  flex: 1 1 190px;
+}
+@media (max-width: 1080px) {
+  .ai-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .ai-facts {
+    padding: 14px;
+  }
+}
 .finding {
   border-top: 1px solid var(--line);
   padding: 16px 0;

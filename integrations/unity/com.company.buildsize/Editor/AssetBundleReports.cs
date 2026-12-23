@@ -25,6 +25,8 @@ namespace BuildSize.Editor
             public string Sha256;
             public string[] Assets;
             public string EncryptedSource;
+            public string[] Dependencies;
+            public Dictionary<string, object> AssetDependencies;
 
             public object ToJson(string runId, ref int measured)
             {
@@ -37,6 +39,8 @@ namespace BuildSize.Editor
                     { "asset_paths", Assets },
                 };
                 var sizes = BundlePackedSizes.ForAssets(runId, Sha256, EncryptedSource, Assets);
+                if (Dependencies != null) result.Add("dependencies", Dependencies);
+                if (AssetDependencies != null) result.Add("asset_dependencies", AssetDependencies);
                 if (sizes != null && sizes.Count > 0)
                 {
                     result.Add("asset_packed_bytes", sizes);
@@ -79,6 +83,7 @@ namespace BuildSize.Editor
         {
             var rows = new Dictionary<string, Entry>(StringComparer.Ordinal);
             int assetCount = 0;
+            int dependencyCount = 0;
             if (customRunId == runId)
             {
                 foreach (var item in Custom) rows.Add(item.Key, item.Value);
@@ -94,7 +99,7 @@ namespace BuildSize.Editor
                     {
                         try
                         {
-                            ReadYooPackage(projectRoot, target, streaming, package, rows, ref assetCount);
+                            ReadYooPackage(projectRoot, target, streaming, package, rows, ref assetCount, ref dependencyCount);
                         }
                         catch (Exception error) when (IsCaptureError(error))
                         {
@@ -118,11 +123,12 @@ namespace BuildSize.Editor
                 string reason = captured ? "PARTIAL_MAPPING" : "NO_REPORT";
                 warnings.Add($"BUILDSIZE_BUNDLE_SIZES_{reason}: {measured}/{assetCount}");
             }
+            if (dependencyCount > MaxAssetPaths) warnings.Add("BUILDSIZE_BUNDLE_DEPENDENCIES_PARTIAL");
             return result;
         }
 
         static void ReadYooPackage(string projectRoot, string target, string streaming, string package,
-            Dictionary<string, Entry> rows, ref int assetCount)
+            Dictionary<string, Entry> rows, ref int assetCount, ref int dependencyCount)
         {
             string name = Path.GetFileName(package);
             if (!SafePart(name)) return;
@@ -146,6 +152,9 @@ namespace BuildSize.Editor
                 || report.BundleInfos == null || report.BundleInfos.Length > MaxBundles)
                 throw new InvalidDataException("YooAsset 2.1 报告版本或包身份不匹配");
 
+            var assets = (report.AssetInfos ?? Array.Empty<YooAssetInfo>())
+                .Where(asset => asset != null && asset.AssetPath != null && asset.DependAssets != null)
+                .ToLookup(asset => asset.MainBundleName, StringComparer.Ordinal);
             foreach (var bundle in report.BundleInfos)
             {
                 if (bundle == null || !SafePart(bundle.FileName) || bundle.AllBuiltinAssets == null) continue;
@@ -154,6 +163,26 @@ namespace BuildSize.Editor
                 string relative = $"yoo/{name}/{bundle.FileName}";
                 if (rows.ContainsKey(relative)) continue;
                 var entry = CreateEntry(streaming, relative, bundle.BundleName, "yooasset", bundle.AllBuiltinAssets);
+                // 只采集报告声明的成员关系，保留未知与空依赖的区别。
+                if (dependencyCount <= MaxAssetPaths)
+                {
+                    var members = new HashSet<string>(entry.Assets, StringComparer.Ordinal);
+                    var references = assets[entry.Name].Where(asset => members.Contains(asset.AssetPath)).ToArray();
+                    int count = (bundle.DependBundles?.Length ?? 0) + references.Sum(asset => asset.DependAssets.Length);
+                    if (dependencyCount + count > MaxAssetPaths || bundle.DependBundles?.Length > MaxBundles
+                        || (bundle.DependBundles ?? Array.Empty<string>()).Concat(references.SelectMany(a => a.DependAssets))
+                            .Any(path => string.IsNullOrEmpty(path) || path.Length > MaxPathLength))
+                        dependencyCount = MaxAssetPaths + 1;
+                    else
+                    {
+                        dependencyCount += count;
+                        entry.Dependencies = bundle.DependBundles;
+                        if (references.Length > 0)
+                            entry.AssetDependencies = references.GroupBy(a => a.AssetPath, StringComparer.Ordinal)
+                                .ToDictionary(group => group.Key, group => (object)group.SelectMany(a => a.DependAssets)
+                                    .Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal).ToArray());
+                    }
+                }
                 if (bundle.Encrypted && SafePart(bundle.BundleName))
                     entry.EncryptedSource = Path.Combine(projectRoot, "Bundles", target, name, "OutputCache", bundle.BundleName);
                 if (rows.Count >= MaxBundles || assetCount + entry.Assets.Length > MaxAssetPaths)
@@ -194,6 +223,15 @@ namespace BuildSize.Editor
         {
             public YooSummary Summary = null;
             public YooBundle[] BundleInfos = null;
+            public YooAssetInfo[] AssetInfos = null;
+        }
+
+        [Serializable]
+        sealed class YooAssetInfo
+        {
+            public string MainBundleName = null;
+            public string AssetPath = null;
+            public string[] DependAssets = null;
         }
 
         [Serializable]
@@ -212,6 +250,7 @@ namespace BuildSize.Editor
             public long FileSize = 0;
             public bool Encrypted = false;
             public string[] AllBuiltinAssets = null;
+            public string[] DependBundles = null;
         }
     }
 }

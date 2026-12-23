@@ -74,8 +74,17 @@ def test_bundle_sizes_are_optional_and_scoped_to_members(root: Path) -> None:
     report["asset_bundles"] = [bundle]
     assert UnityReport.model_validate(report).model_dump() == report
     bundle["asset_packed_bytes"] = {"Assets/A.png": 0}
+    bundle["dependencies"] = ["shared.bundle"]
+    bundle["asset_dependencies"] = {"Assets/A.png": ["Assets/Shared.mat"]}
     schema.validate(report)
     assert UnityReport.model_validate(report).model_dump() == report
+    with pytest.raises(ValidationError):
+        UnityReport.model_validate(
+            {
+                **report,
+                "asset_bundles": [{**bundle, "asset_dependencies": {"Assets/Foreign.prefab": []}}],
+            }
+        )
     for invalid in (-1, 1.5, True, 2**53):
         bundle["asset_packed_bytes"] = {"Assets/A.png": invalid}
         assert not schema.is_valid(report)

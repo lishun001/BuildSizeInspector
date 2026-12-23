@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import socket
 import ssl
@@ -33,6 +34,7 @@ from buildsize.client.files import ClientError
 from buildsize.client.submission import submit as submit_frozen
 from buildsize.client.transport import ApiClient
 from buildsize.db.models import Build, DistributionLink, Job, Project, RepositorySnapshot
+from buildsize.domain.contracts import GitChanges
 from buildsize.domain.errors import BuildSizeError
 from buildsize.jobs.worker import execute_job
 from buildsize.storage import apk_download
@@ -163,6 +165,32 @@ def test_portable_prepare_captures_freestyle_git_branch(
         timeout=10,
     )
     assert json.loads((state / "context.json").read_text())["branch"] == expected
+
+
+def test_portable_git_evidence_preserves_paths_and_uses_real_range(tmp_path):
+    repo = repository(tmp_path / "game")
+    start = command(repo, "rev-parse", "HEAD").decode().strip()
+    command(repo, "mv", "file.txt", "新图 标.txt")
+    command(repo, "commit", "-m", "fixture")
+    end = command(repo, "rev-parse", "HEAD").decode().strip()
+    helper = runpy.run_path(str(ROOT / "integrations/jenkins/unity-report-handoff.py"))
+    meta = json.loads((ROOT / "examples/build-meta.json").read_text())
+    meta["repositories"] = [dict(meta["repositories"][0], revision=end, relative_path="game")]
+    context = {"workspace": str(tmp_path), "run_id": meta["run_id"]}
+
+    class Api:
+        def request(self, method, path, body, headers):
+            assert method == "GET" and "baseline-candidate?" in path
+            return {
+                "status": "CANDIDATE",
+                "base_build_id": "base",
+                "repositories": [{"repo_key": "game", "revision": start}],
+            }
+
+    data = GitChanges.model_validate(helper["git_changes"](Api(), context, meta))
+    assert data.repositories[0].commit_ids == [end]
+    assert data.repositories[0].changes[0].new_path == "新图 标.txt"
+    assert data.repositories[0].changes[0].status == "R"
 
 
 def test_live_cli_two_git_repositories_and_pgyer(pipeline: Harness, clean_ci) -> None:

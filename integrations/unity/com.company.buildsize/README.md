@@ -42,6 +42,8 @@ BUILDSIZE_IMPORTER_COLLECTION=true
 
 ## 内置 AssetBundle
 
+0.3.0 增加 YooAsset 2.1 报告中的 `DependBundles` 与 `AssetInfos[].DependAssets` 采集。对应可选字段 `dependencies` 和 `asset_dependencies`，只记录清单内主资源及其声明的依赖。每次最多 100,000 条关系，超限时写入覆盖告警。共享引用只能提示检查分包策略。请先升级服务端和提交客户端，旧报告仍可分析已有路径及大小。
+
 GemCrew 使用的 YooAsset 2.1 默认布局可自动采集。导出器从 `Assets/StreamingAssets/yoo/<包名>/` 读取版本标记，在 `Bundles/Android/<包名>/<版本>/BuildReport_<包名>_<版本>.json` 查找同版本报告，并只登记复制到 StreamingAssets 的文件。异常会写入 Unity 报告的警告。
 
 0.2.0 起，先更新服务端、Worker 和使用中的提交客户端，再更新 Editor 包。开启采集时，在构建 Bundle 前设置本次 `BUILDSIZE_RUN_ID`、`BUILDSIZE_REPORT_DIR`。同一 Editor 中先构建 Bundle 再构建 Player，按路径汇总对象和流式数据的 `packedSize`，写入 `asset_bundles[].asset_packed_bytes`。

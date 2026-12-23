@@ -221,6 +221,9 @@ class OutputFile(Contract):
     bytes: ByteCount
 
 
+BundlePath = Annotated[str, Field(min_length=1, max_length=1024)]
+
+
 class AssetBundleReportEntry(Contract):
     source: Literal["yooasset", "custom"]
     name: Annotated[str, Field(min_length=1, max_length=1024)]
@@ -231,6 +234,12 @@ class AssetBundleReportEntry(Contract):
     ]
     asset_packed_bytes: dict[str, ByteCount] = Field(
         default_factory=dict, max_length=100000, exclude_if=lambda sizes: not sizes
+    )
+    dependencies: list[BundlePath] | None = Field(
+        default=None, max_length=10000, exclude_if=lambda v: v is None
+    )
+    asset_dependencies: dict[BundlePath, list[BundlePath]] | None = Field(
+        default=None, max_length=100000, exclude_if=lambda v: v is None
     )
 
     @model_validator(mode="after")
@@ -243,6 +252,8 @@ class AssetBundleReportEntry(Contract):
             raise ValueError("Bundle 路径必须为规范化的 APK assets 路径")
         if self.asset_packed_bytes and not self.asset_packed_bytes.keys() <= set(self.asset_paths):
             raise ValueError("Bundle 资源大小只能引用本包清单内的路径")
+        if self.asset_dependencies and not self.asset_dependencies.keys() <= set(self.asset_paths):
+            raise ValueError("依赖来源必须在当前 Bundle 清单内")
         return self
 
 
@@ -286,6 +297,15 @@ class UnityReport(Contract):
         unique([item.apk_path for item in self.asset_bundles], "Bundle APK 路径")
         if sum(len(item.asset_paths) for item in self.asset_bundles) > 100000:
             raise ValueError("Bundle 报告超过资源路径预算")
+        if (
+            sum(
+                len(item.dependencies or [])
+                + sum(map(len, (item.asset_dependencies or {}).values()))
+                for item in self.asset_bundles
+            )
+            > 100000
+        ):
+            raise ValueError("Bundle 依赖关系超过预算")
         return self
 
 

@@ -210,6 +210,16 @@ class Job(Entity):
     )
 
 
+class AIRequest(Base):
+    __tablename__ = "ai_requests"
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    comparison_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comparisons.id"), index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    question: Mapped[str | None] = mapped_column(String(1000))
+    model: Mapped[str] = mapped_column(String(200))
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON_VALUE)
+
+
 class Outbox(Entity):
     __tablename__ = "outbox"
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), unique=True)

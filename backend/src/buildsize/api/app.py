@@ -15,6 +15,7 @@ from sqlalchemy import Engine, delete, false, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
+from buildsize.api.ai import router as ai_router
 from buildsize.api.builds import router as build_router
 from buildsize.api.ci import router as ci_router
 from buildsize.api.dependencies import DB, Auth, check_origin
@@ -60,6 +61,7 @@ ERROR_STATUS = {
     "RETENTION_PLAN_EXPIRED": 409,
     "APK_DOWNLOAD_CONFLICT": 409,
     "APK_DOWNLOAD_DISABLED": 503,
+    "AI_DISABLED": 503,
 }
 
 
@@ -145,7 +147,7 @@ def create_app(config: Config | None = None, engine: Engine | None = None) -> Fa
     @app.get("/api/v1/health/ready")
     def ready(db: DB) -> dict[str, str]:
         version = db.scalar(text("SELECT version_num FROM alembic_version"))
-        if version != "0007_apk_download":
+        if version != "0008_ai_requests":
             raise BuildSizeError("SERVICE_UNAVAILABLE", "数据库迁移未就绪")
         db.execute(select(Project.id).limit(1))
         return {"status": "ready"}
@@ -276,6 +278,7 @@ def create_app(config: Config | None = None, engine: Engine | None = None) -> Fa
         }
 
     app.include_router(build_router)
+    app.include_router(ai_router)
     app.include_router(unity_router)
     app.include_router(ci_router)
     app.include_router(rules_router)

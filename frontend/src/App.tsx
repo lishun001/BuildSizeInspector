@@ -26,6 +26,7 @@ import {
 } from "antd";
 import { api, setCsrf } from "./api";
 import { ProjectStorage } from "./ProjectStorage";
+import { AIAnalysis } from "./AIAnalysis";
 import {
   Blank,
   Bytes,
@@ -1633,6 +1634,7 @@ function ComparisonPage() {
   const data = useData<Comparison>(`/comparisons/${id}`, tick);
   const requestedTab = params.get("tab");
   const tab =
+    requestedTab === "ai" ||
     requestedTab === "unity" ||
     requestedTab === "config" ||
     requestedTab === "findings"
@@ -1976,6 +1978,18 @@ function ComparisonPage() {
                   列表仅预览字段值，完整元数据可从两端构建下载。
                 </p>
               </Card>
+            ),
+          },
+          {
+            key: "ai",
+            label: "AI 分析",
+            children: tab === "ai" && (
+              <AIAnalysis
+                key={c.comparison_id}
+                comparisonId={c.comparison_id}
+                admin={project.data?.role === "admin"}
+                onFinding={setSelected}
+              />
             ),
           },
           {

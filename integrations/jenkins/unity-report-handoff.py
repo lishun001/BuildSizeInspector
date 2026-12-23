@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
@@ -54,7 +55,7 @@ def save_once(path, value):
         try:
             os.link(file.name, path)
         except FileExistsError:
-            if read_json(path, 1024**2) != value:
+            if read_json(path) != value:
                 raise HandoffError("已有回执或上下文属于不同构建，未覆盖") from None
 
 
@@ -64,16 +65,30 @@ def merge(old, new):
     return new if new is not None else old
 
 
-def git(path, *args):
+def git(path, *args, deadline=None):
     git_env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR") if key in os.environ}
-    return subprocess.run(
-        ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
-        cwd=path,
-        env={**git_env, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"},
-        capture_output=True,
-        check=True,
-        timeout=30,
-    ).stdout
+    timeout = 30 if deadline is None else deadline - time.monotonic()
+    if timeout <= 0:
+        raise ValueError("本地 Git 差异采集超时")
+    with tempfile.TemporaryFile() as output:
+        subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=path,
+            env={
+                **git_env,
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_OPTIONAL_LOCKS": "0",
+                "GIT_NO_LAZY_FETCH": "1",
+            },
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=timeout,
+        )
+        if output.tell() > JSON_LIMIT:
+            raise HandoffError("Git 输出超过预算")
+        output.seek(0)
+        return output.read()
 
 
 def snapshot(spec, workspace):
@@ -310,12 +325,15 @@ class UploadApi:
                 raise HandoffError("BuildSize 无法加载 SSL_CERT_FILE 指定的 HTTPS 证书") from error
 
     def request(self, method, path, body, headers):
+        timeout = 5 if method == "GET" else 120
         if self.address.scheme == "https":
             conn = http.client.HTTPSConnection(
-                self.address.hostname, self.address.port, timeout=120, context=self.ssl_context
+                self.address.hostname, self.address.port, timeout=timeout, context=self.ssl_context
             )
         else:
-            conn = http.client.HTTPConnection(self.address.hostname, self.address.port, timeout=120)
+            conn = http.client.HTTPConnection(
+                self.address.hostname, self.address.port, timeout=timeout
+            )
         try:
             conn.request(
                 method,
@@ -418,6 +436,121 @@ def pgyer_url(publish_log, output):
     return build_key
 
 
+def git_changes(api, context, meta):
+    """仅查询当前兼容组，使用本地 Git 提交范围和文件名，按原回执冻结。"""
+    query = {
+        "application_id": meta["application_id"],
+        "channel": meta["channel"],
+        "variant": meta["variant"],
+        "branch": meta["branch"],
+        "build_completed_at": meta["build_completed_at"],
+        "ci_instance_id": meta["ci"]["instance_id"],
+        "ci_job_full_name": meta["ci"]["job_full_name"],
+        "architectures": meta["settings"]["architectures"],
+        "development_build": meta["settings"]["development_build"],
+        "scripting_backend": meta["settings"]["scripting_backend"],
+    }
+    if any(value is None for value in query.values()):
+        return None
+    key = quote(meta["project_key"], safe="")
+    candidate = api.request(
+        "GET", f"/projects/{key}/baseline-candidate?" + urlencode(query, doseq=True), None, {}
+    )
+    if candidate["status"] != "CANDIDATE":
+        return None
+    base = {row["repo_key"]: row["revision"] for row in candidate["repositories"]}
+    deadline = time.monotonic() + 30
+    remaining = JSON_LIMIT - 2 * 1024**2
+    ranges = []
+    for repo in meta["repositories"]:
+        start = base.get(repo["repo_key"])
+        end = repo["revision"]
+        row = {
+            "repo_key": repo["repo_key"],
+            "base_revision": start,
+            "head_revision": end,
+            "range_status": "missing_base",
+            "is_ancestor": None,
+            "commit_ids": [],
+            "changes": [],
+        }
+        ranges.append(row)
+        if not start or not all(
+            re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", rev) for rev in (start, end)
+        ):
+            continue
+        path = Path(context["workspace"]) / repo["relative_path"]
+        try:
+            git(path, "cat-file", "-e", start + "^{commit}", deadline=deadline)
+            row["range_status"] = "failed"
+            git(path, "merge-base", "--is-ancestor", start, end, deadline=deadline)
+            commits = (
+                git(
+                    path,
+                    "log",
+                    "--format=%H",
+                    "--max-count=10001",
+                    f"{start}..{end}",
+                    "--",
+                    deadline=deadline,
+                )
+                .decode()
+                .splitlines()
+            )
+            if len(commits) > 10000:
+                continue
+            raw = git(
+                path,
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-status",
+                "-z",
+                "-M",
+                start,
+                end,
+                "--",
+                deadline=deadline,
+            )
+            if len(raw) > 8 * 1024**2:
+                continue
+            fields = iter(raw.split(b"\0"))
+            changes = []
+            for token in fields:
+                if not token:
+                    break
+                status = token[:1].decode("ascii")
+                old = next(fields).decode()
+                new = next(fields).decode() if status in {"R", "C"} else old
+                if len(changes) >= 100000:
+                    raise ValueError("Git 变更超过预算")
+                changes.append(
+                    {
+                        "status": status,
+                        "old_path": None if status == "A" else old,
+                        "new_path": None if status == "D" else new,
+                        "source_guid": None,
+                        "old_blob": None,
+                        "new_blob": None,
+                    }
+                )
+            row.update(
+                range_status="complete", is_ancestor=True, commit_ids=commits, changes=changes
+            )
+            remaining -= len(encode(row))
+            if remaining < 0:
+                raise HandoffError("Git 差异超过本次报告预算")
+        except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
+            continue
+    return {
+        "schema_version": 1,
+        "run_id": context["run_id"],
+        "requested_base_build_id": candidate["base_build_id"],
+        "repositories": ranges,
+        "warnings": [],
+    }
+
+
 def submit(args, directory):
     context = read_json(directory / "context.json", 1024**2)
     download_url = None
@@ -454,13 +587,32 @@ def submit(args, directory):
         "pgyer_build_key": args.pgyer_build_key,
         "artifacts": artifacts,
     }
+    api = UploadApi()
     if handoff.exists():
         frozen = read_json(handoff)
         if frozen["identity"] != identity:
             raise HandoffError("重试时发现报告、APK 或发布身份变化")
     else:
         frozen = {"identity": identity, "build_meta": build_meta(context, unity, completed_at)}
+        try:
+            changes = git_changes(api, context, frozen["build_meta"])
+            if changes and len(encode(changes)) < JSON_LIMIT - 2 * 1024**2:
+                frozen["git_changes"] = changes
+        except (HandoffError, ValueError, OSError, http.client.HTTPException, KeyError, TypeError):
+            print("BuildSize warning: Git 差异不可用，继续提交构建报告", file=sys.stderr)
         save_once(handoff, frozen)
+    if "git_changes" in frozen:
+        raw = encode(frozen["git_changes"])
+        digest = hashlib.sha256(raw).hexdigest()
+        uploads["git_changes"] = "git-changes.json", len(raw), digest, raw
+        artifacts.append(
+            {
+                "role": "git_changes",
+                "filename": "git-changes.json",
+                "bytes": len(raw),
+                "sha256": digest,
+            }
+        )
     meta = encode(frozen["build_meta"])
     meta_sha = hashlib.sha256(meta).hexdigest()
     artifacts.append(
@@ -477,7 +629,6 @@ def submit(args, directory):
         **{key: context[key] for key in ("run_id", "project_key", "variant", "ci")},
         "artifacts": sorted(artifacts, key=lambda item: item["role"]),
     }
-    api = UploadApi()
     receipt = {
         "schema_version": 1,
         "api_url": api.url,

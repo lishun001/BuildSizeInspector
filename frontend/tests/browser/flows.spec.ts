@@ -281,6 +281,60 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
       exact: true,
     }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "AI 分析" }).click();
+  await expect(page).toHaveURL(/tab=ai/);
+  await expect(
+    page.getByRole("heading", { name: "优化效果核对" }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "移出复核" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "同组 APK 实测" })).toBeVisible();
+  if (process.env.BUILDSIZE_LIVE_AI_TEST === "1") {
+    test.setTimeout(110000);
+    const summary = page.getByRole("heading", { name: /本次变化/ });
+    await expect(summary).toBeVisible({ timeout: 45000 });
+    await page.locator(".ai-insight .ai-references > summary").first().click();
+    await page.locator(".ai-insight .ai-evidence > summary").first().click();
+    await page
+      .locator(".ai-insight .ai-evidence details > summary")
+      .first()
+      .click();
+    await expect(page.locator(".ai-insight pre").first()).toBeVisible();
+    await page.getByLabel("构建问题").fill("本次移除了哪些 APK 条目？");
+    await page.getByRole("button", { name: "发送问题" }).click();
+    await expect(page.getByRole("heading", { name: /回答/ })).toBeVisible({
+      timeout: 45000,
+    });
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /回答/ })).toBeVisible();
+    await page.locator(".ai-insight .ai-references > summary").first().click();
+  } else {
+    await expect(page.getByText("尚未启用大模型")).toBeVisible();
+    await expect(page.getByRole("button", { name: "发送问题" })).toHaveCount(0);
+  }
+  await page.getByRole("tab", { name: "AI 分析" }).scrollIntoViewIfNeeded();
+  const aiPreview =
+    process.env.BUILDSIZE_LIVE_AI_TEST === "1" ? "ai-live" : "ai-disabled";
+  await page.screenshot({
+    path: `../.buildsize/${aiPreview}.png`,
+    animations: "disabled",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .locator(".ai-workspace")
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    )
+    .toBe(true);
+  await page.screenshot({
+    path: `../.buildsize/${aiPreview}-mobile.png`,
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("tab", { name: "原因与证据", exact: true }).click();
   await expect(
     page.getByText("数据层或来源证据不完整", { exact: true }),

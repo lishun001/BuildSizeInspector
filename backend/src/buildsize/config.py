@@ -26,6 +26,12 @@ class Config:
     apk_retention_days: int = 30
     report_retention_days: int = 180
     metrics_retention_days: int = 365
+    ai_model: str = ""
+    ai_api_key: str = field(default="", repr=False)
+
+    @property
+    def ai_enabled(self) -> bool:
+        return bool(self.ai_model and self.ai_api_key)
 
     def __post_init__(self) -> None:
         if len(self.session_secret) < 32 or len(self.token_hash_pepper) < 32:
@@ -111,4 +117,6 @@ class Config:
             apk_retention_days=int(os.getenv("APK_RETENTION_DAYS", "30")),
             report_retention_days=int(os.getenv("REPORT_RETENTION_DAYS", "180")),
             metrics_retention_days=int(os.getenv("METRICS_RETENTION_DAYS", "365")),
+            ai_model=os.getenv("BUILDSIZE_AI_MODEL", "").strip(),
+            ai_api_key=os.getenv("BUILDSIZE_AI_API_KEY", "").strip(),
         )

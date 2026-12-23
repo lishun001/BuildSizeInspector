@@ -1,6 +1,15 @@
 # 实施状态
 
-更新日期：2026-12-22，Asia/Shanghai。
+更新日期：2026-12-23，Asia/Shanghai。
+
+## AI 分析扩展（本地验证）
+
+- `make test-postgres-container` 通过 216 项，覆盖 PostgreSQL 迁移与回退、比较缓存、模型失败隔离、个人历史、授权、证据校验、无基线、Git 文件变更和未启用模型的浏览器入口。报告位于 `.buildsize/postgres-test-results.xml`。
+- 比较页新增「AI 分析」。精确 APK 增减、分类核对、移出复核、同兼容组趋势、Unity 与 Bundle 序列化变化、导入设置、依赖和重复内容、Git 匹配证据可独立查看。模型报告、管理员重生成、个人追问复用 Job、Outbox 与租约。迁移 `0008_ai_requests` 保存结果和证据快照。相同输入复用自动报告，重生成失败保留上次成功结果。见 [ADR-012](adr/ADR-012-ai-comparison.md)。
+- 使用当前环境 OpenRouter 配置和 `deepseek/deepseek-v4-flash`，仅向模型发送合成数据。设置 `BUILDSIZE_LIVE_AI_TEST=1`，通过进程环境注入专用模型名和密钥，运行 `make browser-test`。真实 PostgreSQL、Redis、Celery、Vite 和浏览器验证自动报告、引用展开、追问与刷新恢复，2 项 Playwright 场景通过。结果为 `.buildsize/ai-live-browser-results.xml`、`.buildsize/ai-live.png` 和 `.buildsize/ai-live-mobile.png`。模型有时混用单位、给出不匹配的引用，后端过滤不合格条目并显示数量。校验不能证明自然语言因果推断正确。
+- `make unity-validate` 通过 Unity 6000.0.76f1 的 8 项 EditMode 测试和两次 Android 构建。独立工程使用真实 Bundle 和 YooAsset 2.1 布局夹具，验证 0.3.0 显式、回调报告中的依赖字段、摘要和大小差异。只读检查本机 GemCrew 历史 YooAsset 2.1.3 报告，1,175 个主资源匹配所属 Bundle，包含 3,582 条资源依赖与 815 条 Bundle 依赖。
+- `make lint`、`make typecheck`、`make build`、`bash -n deploy/deploy.sh`、Compose 配置校验和 `git diff --check` 通过。Vite 沿用主包大小提示，Impeccable 标出原有增量图零刻度。工作区 `make contracts` 扫入未跟踪的技能模板，其中 JSON 含省略号。将跟踪文件的工作区版本及本次新增文件复制到临时目录，运行原 `tools/validate_contracts.py` 通过 6 份 Schema、6 份示例、4 份载荷哈希。
+- NOT_VERIFIED 包括实际游戏新版采集、正式 Jenkins、生产模型、生产升级和大规模查询性能。本轮交付范围为 BuildSize Inspector 本地代码与验证，使用独立测试数据。接入步骤见[部署说明](../deploy/README.md#ai-报告与问答)。
 
 ## M5 重复内容证据显示 Unity 原始资源
 

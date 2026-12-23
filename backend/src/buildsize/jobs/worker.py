@@ -17,6 +17,7 @@ from buildsize.analyzers.apk_zip import Limits, analyze_apk
 from buildsize.comparison.apk import compare_apks
 from buildsize.config import Config
 from buildsize.db.models import (
+    AIRequest,
     AnalysisRevision,
     ApkEntryRow,
     ArtifactBlob,
@@ -45,6 +46,7 @@ from buildsize.jobs.unity_layers import (
     persist_layers,
     read_layers,
 )
+from buildsize.services import ai
 from buildsize.services.builds import (
     PARSER_SET,
     artifact_rows,
@@ -133,7 +135,7 @@ def claim(engine: Engine, config: Config, job_id: uuid.UUID) -> Lease | None:
             assert build is not None
             if build.requested_analysis_id == revision.id:
                 build.analysis_state = "RUNNING"
-        else:
+        elif job.kind == "comparison":
             comparison = db.get(Comparison, job.comparison_id)
             assert comparison is not None
             comparison.status = "RUNNING"
@@ -173,7 +175,7 @@ def _fail_locked(db: Session, job: Job, code: str) -> None:
         assert build is not None
         if build.requested_analysis_id == revision.id:
             build.analysis_state = "FAILED"
-    else:
+    elif job.kind == "comparison":
         comparison = db.get(Comparison, job.comparison_id)
         assert comparison is not None
         comparison.status, comparison.error_code = "FAILED", code
@@ -194,7 +196,7 @@ def fail(engine: Engine, lease: Lease, code: str, *, transient: bool = False) ->
                 assert build is not None
                 if build.requested_analysis_id == revision.id:
                     build.analysis_state = "QUEUED"
-            else:
+            elif job.kind == "comparison":
                 comparison = db.get(Comparison, job.comparison_id)
                 assert comparison is not None
                 comparison.status = "QUEUED"
@@ -304,12 +306,33 @@ def _changes(
     )
 
 
+def enqueue_report(db: Session, comparison: Comparison, model: str) -> None:
+    if not model:
+        return
+    db.flush()
+    try:
+        with db.begin_nested():
+            ai.enqueue(db, comparison, model, "automatic")
+    except Exception:
+        # 旁路报告排队失败时仍发布精确比较，可从页面手动补生成。
+        LOGGER.warning(
+            json.dumps(
+                {
+                    "stage": "ai",
+                    "error_code": "AI_QUEUE_FAILED",
+                    "comparison_id": str(comparison.id),
+                }
+            )
+        )
+
+
 def publish_analysis(
     engine: Engine,
     lease: Lease,
     snapshot: ApkSnapshot,
     layers: Layers | None = None,
     git_report: GitChanges | None = None,
+    ai_model: str = "",
 ) -> bool:
     check_deadline(lease)
     with Session(engine) as db, db.begin():
@@ -440,6 +463,7 @@ def publish_analysis(
             unity_summary,
         )
         build.current_analysis_id, build.analysis_state, job.state = revision.id, state, "SUCCEEDED"
+        enqueue_report(db, comparison, ai_model)
         job.error_code = None
         db.flush()
         import sys
@@ -574,10 +598,12 @@ def run_analysis(engine: Engine, config: Config, storage: BlobStorage, lease: Le
         git_report = read_git(db, storage, build)
     check_deadline(lease)
     log_stage(lease, "unity_report", "completed", started)
-    return publish_analysis(engine, lease, snapshot, layers, git_report)
+    return publish_analysis(
+        engine, lease, snapshot, layers, git_report, config.ai_model if config.ai_enabled else ""
+    )
 
 
-def run_comparison(engine: Engine, lease: Lease) -> bool:
+def run_comparison(engine: Engine, lease: Lease, ai_model: str = "") -> bool:
     check_deadline(lease)
     with Session(engine) as db, db.begin():
         job = valid_lease(db, lease)
@@ -617,11 +643,26 @@ def run_comparison(engine: Engine, lease: Lease) -> bool:
             (target.summary or {}).get("coverage", {}),
             (target.summary or {}).get("unity", {}),
         )
+        enqueue_report(db, comparison, ai_model)
         job.state, job.error_code = "SUCCEEDED", None
         db.flush()
         check_deadline(lease)
         if job.lease_expires_at is None or aware(job.lease_expires_at) <= now():
             raise BuildSizeError("LEASE_LOST", "发布时 lease 已过期")
+        return True
+
+
+def run_ai(engine: Engine, config: Config, lease: Lease) -> bool:
+    result = ai.generate(engine, config, lease.job_id)
+    check_deadline(lease)
+    with Session(engine) as db, db.begin():
+        job = valid_lease(db, lease)
+        if job is None:
+            return False
+        request = db.get(AIRequest, job.id)
+        assert request is not None and request.comparison_id == job.comparison_id
+        request.result = result
+        job.state, job.error_code = "SUCCEEDED", None
         return True
 
 
@@ -634,8 +675,10 @@ def execute_job(
     started = time.monotonic()
     log_stage(lease, lease.kind, "started", started)
     try:
-        if lease.kind == "comparison":
-            published = run_comparison(engine, lease)
+        if lease.kind == "ai":
+            published = run_ai(engine, config, lease)
+        elif lease.kind == "comparison":
+            published = run_comparison(engine, lease, config.ai_model if config.ai_enabled else "")
         else:
             published = run_analysis(
                 engine, config, storage or LocalBlobStorage(config.blob_root), lease
