@@ -127,6 +127,44 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(
     page.getByRole("columnheader", { name: "APK 区域", exact: true }),
   ).toBeVisible();
+  // 宽屏按参考图居中，表格、摘要和标签共享同一内容边界。
+  await page.setViewportSize({ width: 2557, height: 1187 });
+  const layout = await page.evaluate(() => {
+    const box = (selector: string) =>
+      document.querySelector(selector)!.getBoundingClientRect();
+    const stats = box(".stats");
+    return {
+      width: stats.width,
+      centered:
+        Math.abs(
+          stats.left +
+            stats.width / 2 -
+            (box(".app-topbar").width / 2 + box(".app-topbar").left),
+        ) < 1,
+      aligned: [
+        ".page-head",
+        ".comparison-context",
+        ".ant-tabs-nav",
+        ".growth-panel",
+      ].every(
+        (s) =>
+          Math.abs(box(s).left - stats.left) < 1 &&
+          Math.abs(box(s).width - stats.width) < 1,
+      ),
+      columns: document.querySelectorAll(".stats .metric").length,
+    };
+  });
+  expect(layout).toEqual({
+    width: 1396,
+    centered: true,
+    aligned: true,
+    columns: 3,
+  });
+  await page.screenshot({
+    path: "../.buildsize/comparison-wide.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const apkRegion = (label: string) =>
     page.getByRole("row").filter({
       has: page.getByRole("rowheader", { name: label, exact: true }),
@@ -561,10 +599,43 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
     page.getByText("待验证假设", { exact: true }).first(),
   ).toBeVisible();
   await page.goto(`/comparisons/${built.result.comparison_id}?tab=growth`);
+  const visibleTabs = page.locator(".page-tabs > .ant-tabs-nav [role=tab]");
+  await expect(visibleTabs).toHaveCount(6);
+  await expect
+    .poll(() =>
+      visibleTabs.evaluateAll((tabs) =>
+        tabs.every((t) => {
+          const box = t.getBoundingClientRect();
+          return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
+        }),
+      ),
+    )
+    .toBe(true);
+  await page.getByRole("tab", { name: "原因与证据" }).click();
+  await expect(page).toHaveURL(/tab=findings/);
+  await page.getByRole("tab", { name: "增长来源" }).click();
   await apkRegion("原生库").getByRole("button", { name: "查看路径" }).click();
   await expect(
     page.getByText("lib/arm64-v8a/native.so", { exact: true }),
   ).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .locator(".growth-panel")
+        .evaluate((el) =>
+          Array.from(
+            el.querySelectorAll(".ant-table-content, .ant-table"),
+          ).every((t) => t.scrollWidth <= t.clientWidth + 1),
+        ),
+    )
+    .toBe(true);
+  await page
+    .locator(".growth-panel")
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await page.screenshot({
+    path: "../.buildsize/comparison-growth-mobile.png",
+    animations: "disabled",
+  });
   await expect
     .poll(() =>
       page.evaluate(

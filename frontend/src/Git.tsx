@@ -133,7 +133,7 @@ function Editor({
         onFinish={save}
         autoComplete="off"
       >
-        <div className="ai-setting-toggle">
+        <div className="setting-toggle">
           <div>
             <label htmlFor="git-enabled">采集提交和文件变更</label>
             <p>
@@ -252,7 +252,7 @@ function Editor({
           />
         )}
         {done && <Alert type="success" showIcon title="Git 配置已保存" />}
-        <div className="ai-settings-actions">
+        <div className="settings-actions">
           <span className="muted">已采集的 Git 证据和已生成的报告会保留。</span>
           <Button
             type="primary"

@@ -120,7 +120,7 @@ function SettingsForm({
           onFinish={() => submit("save")}
           autoComplete="off"
         >
-          <div className="ai-setting-toggle">
+          <div className="setting-toggle">
             <div>
               <label htmlFor="ai-enable">启用 AI</label>
               <p>
@@ -134,7 +134,7 @@ function SettingsForm({
               onChange={(enabled) => edit({ enabled })}
             />
           </div>
-          <div className="ai-setting-toggle">
+          <div className="setting-toggle">
             <div>
               <label htmlFor="ai-automatic">自动分析</label>
               <p>新比较完成后自动生成报告。关闭后仍可手动生成和提问。</p>
@@ -214,7 +214,7 @@ function SettingsForm({
               />
             )}
           </div>
-          <div className="ai-settings-actions">
+          <div className="settings-actions">
             <span className="muted">测试仅发送固定指令，不读取构建数据。</span>
             <Button loading={busy === "test"} onClick={() => submit("test")}>
               测试连接

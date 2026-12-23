@@ -2,6 +2,14 @@
 
 更新日期：2026-12-24，Asia/Shanghai。
 
+## 全站布局与版本对比界面
+
+- 按提供的 2557 × 1187 桌面参考图统一导航、顶栏、页标题和数据表。宽屏侧栏 193 px，右侧内容居中，三项指标总宽 1396 px，明细表从 y=627 px 开始。版本对比的增长明细独立成组件，区域划分、数据口径和展开查询沿用原实现。
+- 表格根据所在区域宽度转为双列或单列记录，沿用同一份字段和行数据。小屏可直接看到全部六个比较标签。390 px 展开文件明细时，旧版的内部横向溢出断言失败，重构后通过。
+- `BUILDSIZE_PERF_BASE="$PWD/.buildsize/perf-802ebf0/optimized" BUILDSIZE_BROWSER_DIST=1 make test-postgres-container` 通过 227 项，包含 4 个真实浏览器业务场景与 1 个交替对照场景。复测时将该路径替换为上版生产静态包所在目录。
+- 使用真实测试服务与生产前端检查 320、390、768、960、1024、1200、1440、2557 px 宽度。页面和表格检查记录在本地 `.buildsize/ui-reference/after.xml`，主要截图在 `.buildsize/comparison-wide.png` 和 `.buildsize/comparison-growth-mobile.png`。Impeccable 检测未报告问题。
+- `make lint`、`make typecheck`、`make build`、`git diff --cached --check` 和暂存快照协议校验通过。Vite 仍有既有分包体积提示。对照上一版生产静态包，交替三轮的滚动帧间隔 P95 中位数均为 17 ms；项目列表 142 → 131 ms，Unity 切换 116 → 120 ms，展开 100 → 101 ms。合成数据只用于性能对照。
+
 ## 全站交互性能
 
 - 表格使用 CSS 行高亮，原始字节复制改为轻量按钮，保留精确值和键盘操作。离开构建和比较标签会卸载旧内容。Bundle 搜索及 AI 输入不再逐字刷新整张表格或趋势图。收起的证据组只挂载摘要。图表按需载入，尺寸未变时跳过重绘。

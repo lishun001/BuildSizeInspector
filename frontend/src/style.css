@@ -15,6 +15,9 @@
   --decrease: #126b65;
   --radius: 12px;
   --gutter: 32px;
+  --rail-width: 193px;
+  --content-width: 1460px;
+  --section-gap: 18px;
 }
 
 * {
@@ -98,7 +101,7 @@ pre {
 }
 .shell {
   display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   min-height: 100vh;
 }
 .sidebar {
@@ -107,7 +110,7 @@ pre {
   align-self: start;
   min-height: 100vh;
   min-height: 100svh;
-  padding: 21px 14px;
+  padding: 21px 14px 21px 11px;
   background: var(--rail);
   color: var(--rail-text);
 }
@@ -184,31 +187,33 @@ pre {
 .body {
   min-width: 0;
 }
-.ai-config-page {
-  max-width: 800px;
+.system-settings,
+.project-picker {
+  max-width: 880px;
+  margin-inline: auto;
 }
-.ai-config-page .ant-form-item-extra {
+.system-settings .ant-form-item-extra {
   color: var(--muted);
 }
-.ai-setting-toggle {
+.setting-toggle {
   display: flex;
   gap: 20px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 18px;
 }
-.ai-setting-toggle + .ai-setting-toggle {
+.setting-toggle + .setting-toggle {
   padding-bottom: 20px;
   border-bottom: 1px solid var(--line);
 }
-.ai-setting-toggle label {
+.setting-toggle label {
   font-weight: 600;
 }
-.ai-setting-toggle p {
+.setting-toggle p {
   margin: 3px 0 0;
   color: var(--muted);
 }
-.ai-settings-actions {
+.settings-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -216,7 +221,7 @@ pre {
   gap: 10px;
   margin-top: 20px;
 }
-.ai-settings-actions .muted {
+.settings-actions .muted {
   margin-right: auto;
 }
 .git-detected,
@@ -257,7 +262,7 @@ pre {
   text-underline-offset: 3px;
 }
 .app-topbar {
-  min-height: 62px;
+  min-height: 63px;
   padding-inline: var(--gutter);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -285,28 +290,31 @@ pre {
   white-space: nowrap;
 }
 .content {
-  max-width: 1460px;
+  max-width: var(--content-width);
   margin-inline: auto;
   padding: 28px var(--gutter) 44px;
 }
 .page-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 14px 20px;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  align-items: start;
+  column-gap: 20px;
   margin-bottom: 20px;
-}
-.page-head > :first-child {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
-.page-head p {
+.page-head > h1:only-child,
+.page-summary {
+  grid-column: 1 / -1;
+}
+.page-summary p {
   margin: 7px 0 0;
   color: var(--muted);
 }
 .page-actions {
-  flex-shrink: 0;
-  max-width: 50%;
+  justify-self: end;
+  max-width: 100%;
+}
+.page-actions .ant-space {
   justify-content: flex-end;
 }
 .comparison-builds {
@@ -374,7 +382,7 @@ pre {
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0 0 18px;
+  margin: 0 0 var(--section-gap);
   background: var(--line);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -442,7 +450,7 @@ pre {
   --status-background: #e5f3ef;
 }
 .ant-card {
-  margin-bottom: 18px;
+  margin-bottom: var(--section-gap);
 }
 .ant-card-head-title {
   font-weight: 650;
@@ -455,6 +463,9 @@ pre {
 }
 .ant-table-cell {
   overflow-wrap: anywhere;
+}
+.record-table {
+  container: records / inline-size;
 }
 @media (hover: hover) {
   .ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell {
@@ -627,7 +638,8 @@ pre {
   top: -2px;
   bottom: -2px;
   left: 50%;
-  border-left: 1px solid #6c8790;
+  width: 1px;
+  background: #6c8790;
   content: "";
 }
 .region-delta-track span {
@@ -651,7 +663,6 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 .project-list {
-  max-width: 880px;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -934,19 +945,132 @@ summary:hover {
 @media (max-width: 1120px) {
   :root {
     --gutter: 24px;
-  }
-  .shell {
-    grid-template-columns: 176px minmax(0, 1fr);
+    --rail-width: 176px;
   }
   .project-workspace {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
 }
-@media (max-width: 760px) {
-  :root {
-    --gutter: 14px;
+/* 抽屉、展开行和正文的可用宽度不同，按表格自身宽度切换。 */
+@container records (740px <= width < 960px) {
+  .record-head > tr > .ant-table-cell,
+  .record-body > .ant-table-row > .ant-table-cell {
+    padding-inline: 7px;
+    font-size: 13px;
   }
+  .record-body .number {
+    letter-spacing: -0.02em;
+  }
+}
+@container records (width < 740px) {
+  .record-content > table {
+    display: block;
+    width: 100%;
+  }
+  .record-content > table > colgroup {
+    display: none;
+  }
+  .record-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .record-body {
+    display: block;
+  }
+  .record-body > .ant-table-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    border-block-end: 1px solid var(--line);
+    padding-bottom: 10px;
+  }
+  .record-body > .ant-table-row > .ant-table-cell {
+    padding: 5px 12px;
+    min-width: 0;
+    border: 0;
+  }
+  .record-body
+    > .ant-table-row
+    > :is(.record-heading, .ant-table-row-expand-icon-cell) {
+    background: #eef4f5;
+    padding-block: 11px;
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .record-body > .ant-table-row > .record-heading {
+    grid-column: 1 / -1;
+  }
+  .record-body
+    > .ant-table-row
+    > .ant-table-row-expand-icon-cell
+    + .record-heading {
+    grid-column: 2;
+    padding-inline-start: 0;
+  }
+  .record-body > .ant-table-row > .record-field {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(78px, 30%) minmax(0, 1fr);
+    column-gap: 10px;
+    text-align: end;
+    align-items: center;
+  }
+  .record-field::before {
+    content: attr(data-label);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: start;
+    color: var(--muted);
+  }
+  .record-field > * {
+    grid-column: 2;
+    justify-self: end;
+    max-width: 100%;
+  }
+  .record-field .region-delta-track {
+    width: min(100%, 112px);
+  }
+  .record-field .region-path-patterns {
+    justify-content: flex-end;
+  }
+  .record-body > .ant-table-expanded-row,
+  .record-body > .ant-table-expanded-row > td {
+    display: block;
+  }
+  .record-body > .ant-table-expanded-row > td {
+    padding: 8px;
+  }
+  .record-body .ant-table-expanded-row-fixed {
+    max-width: 100%;
+  }
+}
+@container records (510px <= width < 740px) {
+  .record-body > .ant-table-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .record-body > .ant-table-row > .record-field {
+    grid-column: auto;
+  }
+  .record-body > .ant-table-row > .record-field:last-child:nth-child(even) {
+    grid-column: 1 / -1;
+  }
+  .record-body > .ant-table-row > .ant-table-row-expand-icon-cell {
+    grid-area: 1 / 1;
+    justify-self: start;
+    z-index: 1;
+  }
+  .record-body
+    > .ant-table-row
+    > .ant-table-row-expand-icon-cell
+    + .record-heading {
+    grid-area: 1 / 1 / 2 / -1;
+    padding-inline-start: 44px;
+  }
+}
+@media (max-width: 959px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -973,7 +1097,16 @@ summary:hover {
   .nav-link {
     padding: 7px 8px;
   }
-  .ai-settings-actions .muted {
+  .app-topbar {
+    min-height: 52px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --gutter: 14px;
+    --section-gap: 14px;
+  }
+  .settings-actions .muted {
     width: 100%;
   }
   .git-change-row {
@@ -982,9 +1115,6 @@ summary:hover {
   .git-change-row code {
     grid-column: 1/-1;
   }
-  .app-topbar {
-    min-height: 52px;
-  }
   .content {
     padding-top: 18px;
   }
@@ -992,13 +1122,29 @@ summary:hover {
     font-size: 26px;
   }
   .page-head {
-    flex-wrap: wrap;
-    gap: 9px 12px;
-    margin-bottom: 14px;
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: var(--section-gap);
   }
   .page-actions {
-    max-width: 100%;
+    grid-row: 3;
+    justify-self: start;
+    margin-top: 10px;
+  }
+  .page-actions .ant-space {
     justify-content: flex-start;
+  }
+  .page-head-inline {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+  }
+  .page-head-inline .page-actions {
+    grid-row: 1;
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .page-head-inline h1 {
+    font-size: clamp(21px, 6.4vw, 26px);
   }
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1011,7 +1157,7 @@ summary:hover {
     grid-column: 1 / -1;
   }
   .metric .metric-value {
-    font-size: 20px;
+    font-size: clamp(17px, 5vw, 20px);
   }
   .chart-canvas {
     height: 192px;
@@ -1064,6 +1210,42 @@ summary:hover {
   }
   .ant-drawer-content-wrapper {
     max-width: 100vw;
+  }
+}
+@media (max-width: 539px) {
+  .page-tabs > .ant-tabs-nav .ant-tabs-nav-list {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    transform: none !important;
+  }
+  .page-tabs > .ant-tabs-nav .ant-tabs-tab {
+    justify-content: center;
+    min-height: 42px;
+    margin: 0 !important;
+    padding: 7px 0;
+    border-block-end: 2px solid transparent;
+  }
+  .page-tabs > .ant-tabs-nav .ant-tabs-tab-active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .page-tabs > .ant-tabs-nav :is(.ant-tabs-nav-operations, .ant-tabs-ink-bar),
+  .page-tabs > .ant-tabs-nav .ant-tabs-nav-wrap::before,
+  .page-tabs > .ant-tabs-nav .ant-tabs-nav-wrap::after {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sidebar nav {
+    width: 100%;
+  }
+  .nav-link {
+    flex: 1;
+    text-align: center;
   }
 }
 @media (prefers-reduced-motion: reduce) {

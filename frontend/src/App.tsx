@@ -26,7 +26,9 @@ import {
   Typography,
 } from "antd";
 import { api, setCsrf } from "./api";
+import { Brand, Workspace, PageHeader, DataTable } from "./Layout";
 import { ProjectStorage } from "./ProjectStorage";
+import { GrowthSources } from "./GrowthSources";
 import { AIAnalysis } from "./AIAnalysis";
 import { AISettings } from "./AISettings";
 import { GitSettings, GitChanges } from "./Git";
@@ -47,7 +49,6 @@ import type {
   AssetBundleResources,
   Build,
   BundleResourceChange,
-  Change,
   Comparison,
   DuplicateEvidence,
   Entry,
@@ -62,17 +63,6 @@ import type {
 } from "./types";
 
 type ConfigChange = NonNullable<Comparison["result"]>["config_changes"][number];
-function Brand() {
-  return (
-    <>
-      <span className="brand-mark" aria-hidden="true" />
-      <span>
-        BuildSize <small>Inspector</small>
-      </span>
-    </>
-  );
-}
-
 type Session = { username: string; csrf_token: string; can_manage_ai: boolean };
 
 function Login({ done }: { done: (user: Session) => void }) {
@@ -145,10 +135,8 @@ function Projects() {
   if (data.loading) return <Loading />;
   if (data.error) return <ErrorBox error={data.error} />;
   return (
-    <>
-      <div className="page-head">
-        <h1>选择项目</h1>
-      </div>
+    <section className="project-picker">
+      <PageHeader title="选择项目" />
       {!data.data?.items.length ? (
         <Blank text="尚未获授任何项目，请联系管理员分配权限。" />
       ) : (
@@ -168,7 +156,7 @@ function Projects() {
           ))}
         </ul>
       )}
-    </>
+    </section>
   );
 }
 function useFilters() {
@@ -212,18 +200,19 @@ function ProjectPage() {
   const latest = rows[0];
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>{project.data?.name}</h1>
-          <p>
-            <Status value={project.data?.environment || "unknown"} /> APK
-            包体变化工作台
-          </p>
-        </div>
-        <Link to={`/projects/${key}/settings`}>
-          <Button>磁盘空间、规则与审计</Button>
-        </Link>
-      </div>
+      <PageHeader
+        title={project.data?.name}
+        actions={
+          <Link to={`/projects/${key}/settings`}>
+            <Button>磁盘空间、规则与审计</Button>
+          </Link>
+        }
+      >
+        <p>
+          <Status value={project.data?.environment || "unknown"} /> APK
+          包体变化工作台
+        </p>
+      </PageHeader>
       <dl className="stats">
         <Metric
           label="当前页最近构建 · APK 实测"
@@ -358,11 +347,8 @@ function ProjectPage() {
         </Card>
       </div>
       <Card title="最近构建">
-        <Table
-          rowHoverable={false}
+        <DataTable
           rowKey="build_id"
-          pagination={false}
-          scroll={{ x: 800 }}
           dataSource={rows}
           columns={[
             {
@@ -449,68 +435,71 @@ function BuildPage() {
     b.analysis_state === "FAILED" && b.upload_state !== "SEALED";
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>构建 #{b.metadata?.ci.build_number || b.build_id.slice(0, 8)}</h1>
-          <p>
-            {b.metadata && (
-              <Link to={`/projects/${b.metadata.project_key}`}>
-                {b.metadata.project_key}
+      <PageHeader
+        title={
+          <>构建 #{b.metadata?.ci.build_number || b.build_id.slice(0, 8)}</>
+        }
+        actions={
+          <Space wrap>
+            <Button onClick={() => setRefresh((r) => r + 1)}>刷新状态</Button>
+            <Button
+              disabled={project.data?.role !== "admin"}
+              onClick={async () => {
+                setActionError(undefined);
+                try {
+                  await api(`/builds/${id}/pin`, {
+                    method: "PUT",
+                    body: { pinned: !b.pinned },
+                  });
+                  setRefresh((r) => r + 1);
+                } catch (e) {
+                  setActionError(e as Error);
+                }
+              }}
+            >
+              {b.pinned ? "取消保留保护" : "保留保护（pin）"}
+            </Button>
+            <Button
+              disabled={
+                project.data?.role !== "admin" ||
+                expired ||
+                b.upload_state !== "SEALED" ||
+                ["RUNNING", "QUEUED"].includes(b.analysis_state)
+              }
+              onClick={async () => {
+                setActionError(undefined);
+                try {
+                  await api(`/builds/${id}/reanalyze`, {
+                    method: "POST",
+                    body: {},
+                    headers: { "Idempotency-Key": crypto.randomUUID() },
+                  });
+                  setRefresh((r) => r + 1);
+                } catch (e) {
+                  setActionError(e as Error);
+                }
+              }}
+            >
+              重新分析
+            </Button>
+            {b.result?.comparison_id && (
+              <Link to={`/comparisons/${b.result.comparison_id}`}>
+                <Button type="primary">查看版本差异</Button>
               </Link>
-            )}{" "}
-            · {b.variant} <Status value={b.upload_state} />{" "}
-            <Status value={b.analysis_state} />
-          </p>
-        </div>
-        <Space wrap className="page-actions">
-          <Button onClick={() => setRefresh((r) => r + 1)}>刷新状态</Button>
-          <Button
-            disabled={project.data?.role !== "admin"}
-            onClick={async () => {
-              setActionError(undefined);
-              try {
-                await api(`/builds/${id}/pin`, {
-                  method: "PUT",
-                  body: { pinned: !b.pinned },
-                });
-                setRefresh((r) => r + 1);
-              } catch (e) {
-                setActionError(e as Error);
-              }
-            }}
-          >
-            {b.pinned ? "取消保留保护" : "保留保护（pin）"}
-          </Button>
-          <Button
-            disabled={
-              project.data?.role !== "admin" ||
-              expired ||
-              b.upload_state !== "SEALED" ||
-              ["RUNNING", "QUEUED"].includes(b.analysis_state)
-            }
-            onClick={async () => {
-              setActionError(undefined);
-              try {
-                await api(`/builds/${id}/reanalyze`, {
-                  method: "POST",
-                  body: {},
-                  headers: { "Idempotency-Key": crypto.randomUUID() },
-                });
-                setRefresh((r) => r + 1);
-              } catch (e) {
-                setActionError(e as Error);
-              }
-            }}
-          >
-            重新分析
-          </Button>
-          {b.result?.comparison_id && (
-            <Link to={`/comparisons/${b.result.comparison_id}`}>
-              <Button type="primary">查看版本差异</Button>
+            )}
+          </Space>
+        }
+      >
+        <p>
+          {b.metadata && (
+            <Link to={`/projects/${b.metadata.project_key}`}>
+              {b.metadata.project_key}
             </Link>
-          )}
-        </Space>
-      </div>
+          )}{" "}
+          · {b.variant} <Status value={b.upload_state} />{" "}
+          <Status value={b.analysis_state} />
+        </p>
+      </PageHeader>
       {actionError && <ErrorBox error={actionError} />}
       {expired && (
         <Alert
@@ -555,6 +544,7 @@ function BuildPage() {
         />
       )}
       <Tabs
+        className="page-tabs"
         destroyOnHidden
         activeKey={tab}
         onChange={(v) => change({ tab: v, offset: "0", q: "" })}
@@ -628,10 +618,8 @@ function BuildPage() {
                   />
                 </Card>
                 <Card title="原始产物（授权下载）">
-                  <Table
-                    rowHoverable={false}
+                  <DataTable
                     rowKey="role"
-                    pagination={false}
                     dataSource={b.artifacts}
                     columns={[
                       { title: "角色", dataIndex: "role" },
@@ -701,10 +689,8 @@ function BuildPage() {
                 ) : files.error ? (
                   <ErrorBox error={files.error} />
                 ) : (
-                  <Table
-                    rowHoverable={false}
+                  <DataTable
                     rowKey="entry_index"
-                    pagination={false}
                     dataSource={files.data?.items}
                     columns={[
                       { title: "APK 路径", dataIndex: "normalized_path" },
@@ -753,10 +739,8 @@ function BuildPage() {
                 ) : assets.error ? (
                   <ErrorBox error={assets.error} />
                 ) : (
-                  <Table
-                    rowHoverable={false}
+                  <DataTable
                     rowKey="group_key"
-                    pagination={false}
                     dataSource={assets.data?.items}
                     columns={[
                       {
@@ -855,286 +839,6 @@ function ComparisonBuildLink({
     </>
   );
 }
-const apkRegions = [
-  {
-    key: "native_library",
-    label: "原生库",
-    paths: ["lib/<ABI>/"],
-    detail: "目录内的 .so 文件，包括子目录",
-  },
-  {
-    key: "dex",
-    label: "DEX",
-    paths: ["classes.dex", "classes[0-9]+.dex"],
-    detail: "APK 根目录",
-  },
-  {
-    key: "unity_data",
-    label: "Unity Data",
-    paths: ["assets/bin/Data/"],
-    detail: "首包 Bundle 优先匹配的子目录归入 Bundle",
-  },
-  {
-    key: "builtin_bundle",
-    label: "首包 Bundle",
-    paths: ["assets/"],
-    detail: "分类规则指定的精确子目录，路径明细显示实际命中的文件",
-  },
-  {
-    key: "android_resource",
-    label: "Android 资源",
-    paths: ["res/", "resources.arsc"],
-  },
-  {
-    key: "manifest_and_metadata",
-    label: "清单与元数据",
-    paths: ["AndroidManifest.xml", "META-INF/"],
-  },
-  {
-    key: "other_assets",
-    label: "其他 assets",
-    paths: ["assets/"],
-    detail: "除 Unity Data 和首包 Bundle 以外的文件",
-  },
-  {
-    key: "other",
-    label: "其他条目",
-    paths: [],
-    detail: "前述规则未匹配的路径，以及 APK 中显式存储的目录条目",
-  },
-  {
-    key: "apk_overhead",
-    label: "APK 容器开销",
-    paths: [],
-    detail:
-      "各条目数据前的 ZIP 本地文件头和对齐填充、中央目录前的 APK 签名块（若存在），以及包尾的中央目录和结束记录",
-  },
-];
-
-function RegionPaths({
-  comparisonId,
-  category,
-  label,
-}: {
-  comparisonId: string;
-  category: string;
-  label: string;
-}) {
-  const [offset, setOffset] = useState(0);
-  const data = useData<Page<Change>>(
-    `/comparisons/${comparisonId}/changes?category=${encodeURIComponent(category)}&include_unchanged=true&sort=absolute_delta&limit=25&offset=${offset}`,
-  );
-  if (data.loading) return <Loading />;
-  if (data.error) return <ErrorBox error={data.error} />;
-  return (
-    <section aria-label={`${label}路径明细`}>
-      <Table
-        size="small"
-        rowHoverable={false}
-        rowKey="path"
-        pagination={false}
-        dataSource={data.data?.items}
-        locale={{ emptyText: "该区域暂无路径记录" }}
-        columns={[
-          {
-            title: "APK 内完整路径",
-            dataIndex: "path",
-            render: (path: string) => <code>{path}</code>,
-          },
-          {
-            title: "状态",
-            dataIndex: "status",
-            render: (status: string) =>
-              ({
-                ADDED: "新增",
-                REMOVED: "删除",
-                MODIFIED: "内容变更",
-                PACKAGING_CHANGED: "打包变化",
-                UNCHANGED: "未变",
-              })[status] || status,
-          },
-          ...(
-            [
-              ["old_bytes", "基线压缩"],
-              ["new_bytes", "目标压缩"],
-              ["delta_bytes", "压缩增量"],
-            ] as const
-          ).map(([dataIndex, title]) => ({
-            title,
-            dataIndex,
-            align: "right" as const,
-            render: (value: number | null) => (
-              <Bytes value={value} delta={dataIndex === "delta_bytes"} />
-            ),
-          })),
-        ]}
-      />
-      {(offset > 0 || data.data?.next_offset != null) && (
-        <Pager
-          offset={offset}
-          next={data.data?.next_offset}
-          onChange={setOffset}
-        />
-      )}
-    </section>
-  );
-}
-
-const GrowthSources = memo(function GrowthSources({
-  comparisonId,
-  categories,
-}: {
-  comparisonId: string;
-  categories: NonNullable<Comparison["result"]>["categories"];
-}) {
-  const [expanded, setExpanded] = useState<string>();
-  const totals = new Map(categories.map((row) => [row.category, row]));
-  const otherPaths = useData<Page<Change>>(
-    totals.has("other")
-      ? `/comparisons/${comparisonId}/changes?category=other&include_unchanged=true&sort=absolute_delta&limit=3`
-      : null,
-  );
-  const rows = apkRegions.map((region) => ({
-    ...region,
-    totals: totals.get(region.key),
-  }));
-  const maxDelta = Math.max(
-    0,
-    ...categories.map((r) => Math.abs(r.delta_bytes)),
-  );
-  return (
-    <Card className="growth-panel" title="APK 区域与增长明细">
-      <p className="muted">
-        每个 ZIP 条目只计入一个区域。各区域净变化加上容器开销等于 APK
-        净增量。增减条共用刻度，左减右增。展开可查看完整路径，按变化绝对值从大到小排列。
-      </p>
-      <Table
-        rowHoverable={false}
-        rowKey="key"
-        pagination={false}
-        scroll={{ x: 800 }}
-        dataSource={rows}
-        expandable={{
-          showExpandColumn: false,
-          expandedRowKeys: expanded ? [expanded] : [],
-          rowExpandable: ({ key, totals }) =>
-            key !== "apk_overhead" && !!totals,
-          expandedRowRender: ({ key, label }) =>
-            key === expanded && (
-              <RegionPaths
-                key={key}
-                comparisonId={comparisonId}
-                category={key}
-                label={label}
-              />
-            ),
-        }}
-        columns={[
-          {
-            title: "APK 区域",
-            dataIndex: "label",
-            rowScope: "row",
-            width: 114,
-          },
-          {
-            title: "净变化",
-            align: "right",
-            width: 118,
-            className: "region-delta",
-            render: (_, row) => {
-              const delta = row.totals?.delta_bytes;
-              return (
-                <>
-                  <Bytes value={delta} delta />
-                  {delta != null && (
-                    <div className="region-delta-track" aria-hidden="true">
-                      {delta !== 0 && (
-                        <span
-                          className={delta < 0 ? "shrink" : "grow"}
-                          style={{
-                            width: `${(Math.abs(delta) / maxDelta) * 50}%`,
-                          }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </>
-              );
-            },
-          },
-          {
-            title: "实际路径",
-            width: 102,
-            render: (_, { key, totals }) =>
-              key === "apk_overhead" ? (
-                <span className="muted">无独立 ZIP 路径</span>
-              ) : totals ? (
-                <Button
-                  size="small"
-                  aria-expanded={key === expanded}
-                  onClick={() =>
-                    setExpanded(key === expanded ? undefined : key)
-                  }
-                >
-                  {key === expanded ? "收起路径" : "查看路径"}
-                </Button>
-              ) : (
-                <span className="muted">两包均无条目</span>
-              ),
-          },
-          {
-            title: "基线大小",
-            align: "right",
-            width: 112,
-            render: (_, row) => <Bytes value={row.totals?.old_bytes} />,
-          },
-          {
-            title: "目标大小",
-            align: "right",
-            width: 112,
-            render: (_, row) => <Bytes value={row.totals?.new_bytes} />,
-          },
-          {
-            title: "路径范围",
-            render: (_, { key, paths, detail, totals }) => (
-              <>
-                {paths.length > 0 && (
-                  <div className="region-path-patterns">
-                    {paths.map((path) => (
-                      <code key={path}>{path}</code>
-                    ))}
-                  </div>
-                )}
-                {detail && <div className="muted">{detail}</div>}
-                {key === "other" &&
-                  totals &&
-                  (otherPaths.loading ? (
-                    <div className="muted">正在读取实际路径</div>
-                  ) : otherPaths.error ? (
-                    <div className="muted">
-                      路径预览读取失败，可点击「查看路径」重试
-                    </div>
-                  ) : otherPaths.data?.items.length ? (
-                    <ul
-                      className="region-path-preview"
-                      aria-label="其他条目路径预览"
-                    >
-                      {otherPaths.data.items.map(({ path }) => (
-                        <li key={path}>
-                          <code>{path}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null)}
-              </>
-            ),
-          },
-        ]}
-      />
-    </Card>
-  );
-});
-
 const findingTypeLabels: Record<string, string> = {
   ABI_SET_CHANGED: "ABI 架构变化",
   APK_ABSOLUTE_BUDGET: "APK 超过体积预算",
@@ -1406,12 +1110,9 @@ const AssetBundleChanges = memo(function AssetBundleChanges({
         <ErrorBox error={page.error} />
       ) : page.data?.items.length ? (
         <>
-          <Table<AssetBundleChange>
-            rowHoverable={false}
+          <DataTable<AssetBundleChange>
             rowKey="key"
-            pagination={false}
             dataSource={page.data.items}
-            scroll={{ x: 960 }}
             tableLayout="fixed"
             expandable={{
               expandedRowRender: (bundle, _index, _indent, expanded) =>
@@ -1447,13 +1148,13 @@ const AssetBundleChanges = memo(function AssetBundleChanges({
               },
               {
                 title: "来源",
-                width: 112,
+                width: "clamp(84px, 10cqi, 112px)",
                 render: (_, row) =>
                   row.source === "yooasset" ? "YooAsset" : "AssetBundle",
               },
               {
                 title: "状态",
-                width: 88,
+                width: "min(88px, 9cqi)",
                 render: (_, row) =>
                   ({
                     ADDED: "新增",
@@ -1471,7 +1172,7 @@ const AssetBundleChanges = memo(function AssetBundleChanges({
               ).map(([dataIndex, title]) => ({
                 title,
                 dataIndex,
-                width: 126,
+                width: "clamp(102px, 12cqi, 126px)",
                 align: "right" as const,
                 render: (value: number) => (
                   <Bytes value={value} delta={dataIndex === "delta_bytes"} />
@@ -1479,7 +1180,7 @@ const AssetBundleChanges = memo(function AssetBundleChanges({
               })),
               {
                 title: "包内资源清单",
-                width: 158,
+                width: "min(158px, 14cqi)",
                 render: (_, { assets }) =>
                   assets
                     ? `新增 ${assets.added_count} / 移出 ${assets.removed_count}`
@@ -1703,36 +1404,35 @@ function ComparisonPage() {
   const c = data.data;
   if (!c) return <Loading />;
   const header = (
-    <div className="page-head">
-      <div className="comparison-heading">
-        <h1>看清这次变化</h1>
-        <div className="comparison-builds">
-          <p>
-            <strong>基线构建</strong>
-            <span>
-              {c.base_build_id ? (
-                <ComparisonBuildLink
-                  id={c.base_build_id}
-                  build={baseline.data}
-                />
-              ) : (
-                "无基线"
-              )}
-            </span>
-          </p>
-          <p>
-            <strong>目标构建</strong>
-            <span>
-              <ComparisonBuildLink id={c.target_build_id} build={target.data} />
-            </span>
-          </p>
-        </div>
+    <PageHeader
+      inlineActions
+      title="看清这次变化"
+      actions={
+        <Space>
+          <Status value={c.status} />
+          <Button onClick={() => setTick((v) => v + 1)}>刷新</Button>
+        </Space>
+      }
+    >
+      <div className="comparison-builds">
+        <p>
+          <strong>基线构建</strong>
+          <span>
+            {c.base_build_id ? (
+              <ComparisonBuildLink id={c.base_build_id} build={baseline.data} />
+            ) : (
+              "无基线"
+            )}
+          </span>
+        </p>
+        <p>
+          <strong>目标构建</strong>
+          <span>
+            <ComparisonBuildLink id={c.target_build_id} build={target.data} />
+          </span>
+        </p>
       </div>
-      <Space>
-        <Status value={c.status} />
-        <Button onClick={() => setTick((v) => v + 1)}>刷新</Button>
-      </Space>
-    </div>
+    </PageHeader>
   );
   if (!c.result)
     return (
@@ -1822,6 +1522,7 @@ function ComparisonPage() {
         ))}
       </Card>
       <Tabs
+        className="page-tabs"
         destroyOnHidden
         activeKey={tab}
         onChange={(v) =>
@@ -1885,10 +1586,8 @@ function ComparisonPage() {
                       }
                     />
                   ) : (
-                    <Table
-                      rowHoverable={false}
+                    <DataTable
                       rowKey="group_key"
-                      pagination={false}
                       dataSource={unity.data?.items}
                       columns={[
                         {
@@ -1979,10 +1678,8 @@ function ComparisonPage() {
                     </>
                   }
                 />
-                <Table
-                  rowHoverable={false}
+                <DataTable
                   rowKey="field"
-                  pagination={false}
                   dataSource={result.config_changes}
                   columns={[
                     { title: "字段", dataIndex: "field" },
@@ -2251,15 +1948,12 @@ function SettingsPage() {
   const r = data.data!;
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>项目设置</h1>
-          <p>
-            <Link to={`/projects/${key}`}>{project.data?.name}</Link> · 配置版本{" "}
-            {r.version}
-          </p>
-        </div>
-      </div>
+      <PageHeader title="项目设置">
+        <p>
+          <Link to={`/projects/${key}`}>{project.data?.name}</Link> · 配置版本{" "}
+          {r.version}
+        </p>
+      </PageHeader>
       {project.data?.role !== "admin" && (
         <Alert
           type="warning"
@@ -2389,10 +2083,8 @@ function SettingsPage() {
           {audit.error ? (
             <ErrorBox error={audit.error} />
           ) : (
-            <Table
-              rowHoverable={false}
+            <DataTable
               rowKey="id"
-              pagination={false}
               dataSource={audit.data?.items}
               columns={[
                 { title: "操作", dataIndex: "action" },
@@ -2457,97 +2149,66 @@ export default function App() {
       />
     );
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <Link className="brand" to="/projects">
-          <Brand />
-        </Link>
-        <nav aria-label="主导航">
-          <Link
-            className="nav-link"
-            to="/projects"
-            aria-current={!inSettings ? "page" : undefined}
-          >
-            项目与构建
-          </Link>
-          {(user.can_manage_ai || canGit) && (
-            <Link
-              className="nav-link"
-              to={user.can_manage_ai ? "/settings/ai" : "/settings/git"}
-              aria-current={inSettings ? "page" : undefined}
-            >
-              系统设置
-            </Link>
-          )}
-        </nav>
-      </aside>
-      <section className="body">
-        <header className="app-topbar">
-          <span className="app-title">构建体积分析平台</span>
-          <Space className="account">
-            <span className="account-name" title={user.username}>
-              {user.username}
-            </span>
-            <Button
-              onClick={async () => {
-                try {
-                  await api("/auth/logout", { method: "POST" });
-                  setCsrf("");
-                  setUser(null);
-                  navigate("/login");
-                } catch (e) {
-                  setError(e as Error);
-                }
-              }}
-            >
-              退出登录
-            </Button>
-          </Space>
-        </header>
-        <main className="content">
-          <Routes>
-            <Route path="/projects" element={<Projects />} />
-            <Route
-              path="/settings/:section"
-              element={
-                <section className="ai-config-page">
-                  <div className="page-head">
-                    <h1>系统设置</h1>
-                  </div>
-                  <Tabs
-                    activeKey={locationPath}
-                    onChange={(next) => navigate(next)}
-                    items={[
-                      ...(user.can_manage_ai
-                        ? [{ key: "/settings/ai", label: "AI 服务" }]
-                        : []),
-                      ...(canGit
-                        ? [{ key: "/settings/git", label: "Git 仓库" }]
-                        : []),
-                    ]}
-                  />
-                  {locationPath === "/settings/ai" && user.can_manage_ai ? (
-                    <AISettings />
-                  ) : gitProjects.error ? (
-                    <ErrorBox error={gitProjects.error} />
-                  ) : !gitProjects.data ? (
-                    <Loading />
-                  ) : locationPath === "/settings/git" && canGit ? (
-                    <GitSettings projects={gitProjects.data.items} />
-                  ) : (
-                    <Navigate to="/projects" replace />
-                  )}
-                </section>
-              }
-            />
-            <Route path="/projects/:key" element={<ProjectPage />} />
-            <Route path="/projects/:key/settings" element={<SettingsPage />} />
-            <Route path="/builds/:id" element={<BuildPage />} />
-            <Route path="/comparisons/:id" element={<ComparisonPage />} />
-            <Route path="*" element={<Navigate to="/projects" replace />} />
-          </Routes>
-        </main>
-      </section>
-    </div>
+    <Workspace
+      username={user.username}
+      settingsPath={
+        user.can_manage_ai
+          ? "/settings/ai"
+          : canGit
+            ? "/settings/git"
+            : undefined
+      }
+      inSettings={inSettings}
+      onLogout={async () => {
+        try {
+          await api("/auth/logout", { method: "POST" });
+          setCsrf("");
+          setUser(null);
+          navigate("/login");
+        } catch (e) {
+          setError(e as Error);
+        }
+      }}
+    >
+      <Routes>
+        <Route path="/projects" element={<Projects />} />
+        <Route
+          path="/settings/:section"
+          element={
+            <section className="system-settings">
+              <PageHeader title="系统设置" />
+              <Tabs
+                activeKey={locationPath}
+                onChange={(next) => navigate(next)}
+                items={[
+                  ...(user.can_manage_ai
+                    ? [{ key: "/settings/ai", label: "AI 服务" }]
+                    : []),
+                  ...(canGit
+                    ? [{ key: "/settings/git", label: "Git 仓库" }]
+                    : []),
+                ]}
+              />
+              {locationPath === "/settings/ai" && user.can_manage_ai ? (
+                <AISettings />
+              ) : gitProjects.error ? (
+                <ErrorBox error={gitProjects.error} />
+              ) : !gitProjects.data ? (
+                <Loading />
+              ) : locationPath === "/settings/git" && canGit ? (
+                <GitSettings projects={gitProjects.data.items} />
+              ) : (
+                <Navigate to="/projects" replace />
+              )}
+            </section>
+          }
+        />
+        <Route path="/projects/:key" element={<ProjectPage />} />
+        <Route path="/projects/:key/settings" element={<SettingsPage />} />
+        <Route path="/builds/:id" element={<BuildPage />} />
+        <Route path="/comparisons/:id" element={<ComparisonPage />} />
+        <Route path="*" element={<Navigate to="/projects" replace />} />
+      </Routes>
+    </Workspace>
   );
 }
