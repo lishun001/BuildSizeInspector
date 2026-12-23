@@ -8,6 +8,8 @@
 - 对比页合并共同配置，保留差异和校验限制。用 ECharts 绘制趋势和目标包体环图，按整数 bytes 对账，拒绝重复分类、负数、零总量及未解释的余量。只有在修订号及总量一致且余量等于实测开销时才补入开销。明细按净变化绝对值排列，支持展开和复制完整路径。
 - `make lint`、`make typecheck`、`make build`、`git diff --cached --check` 和暂存快照协议校验通过。Vite 保留大包提示。Impeccable 检查无命中。宽度低于 1100px 时双栏纵向排列，低于 768px 时采用抽屉导航、单列指标，主表和对比标签在内部滚动。移动端通过键盘切换标签、滚至表格及横向查看操作列。
 - 生产构建的界面样例位于 `.buildsize/dark-ui/`，文件名分别为 `overview-{1440,1920,390}.png` 和 `comparison-{1440,1920,390}.png`。这些截图来自浏览器测试专用的合成数据，不是生产业务记录。浏览器测试覆盖变体切换、断点、无基线、相同大小、微小增量、超阈值、失败重试、权限及退出。两页初次打开和尺寸切换期间检查控制台错误和重复请求。
+- 最终使用 `BUILDSIZE_PERF_BASE="$PWD/.buildsize/dark-ui/before/dist" BUILDSIZE_BROWSER_DIST=1 make test-postgres-container` 通过 227 项，包括 16 个浏览器场景。测试调整了抽屉导航、聚焦后的辅助名称和滚到操作列的步骤，并复验可见性。上版与新版滚动帧间隔 P95 中位数均为 17 ms，项目列表 134 → 147 ms、Unity 标签 118 → 121 ms、展开 Bundle 100 → 83 ms。Vite 仍提示主包和图表分块超过 500 kB。
+- Linux 已上线 `c0d18f9`，只重建 Web，保留 `rollback-c39acdb-20261223T165307Z` 镜像。HTTPS 入口、静态资源摘要、缓存、未登录限制、服务就绪和 Worker 心跳通过。GemCrew #110 → #111 只读核对 8 项非负分类合计 175,961,951 bytes，与目标实测相同，净增长 3,852 bytes。正式账号登录后的交互和实体手机触控为 NOT_VERIFIED。
 - `BUILDSIZE_PERF_BASE="$PWD/.buildsize/dark-ui/before/dist" BUILDSIZE_BROWSER_DIST=1 make test-postgres-container` 最终通过 227 项，内含 16 个浏览器场景（11 个界面场景、4 个服务集成场景、1 个交替性能对照）。前期窄屏回归发现折叠导航、标签聚焦后的辅助名称和表格纵向位置已变，更新测试以实际操作菜单、键盘和表格并验证可见性。上版与新版的三轮中位数分别为项目加载 134/147 ms、Unity 标签 118/121 ms、Bundle 展开 100/83 ms、AI 输入 45/45 ms，滚动帧间隔 P95 均为 17 ms。
 
 ## 全站布局与版本对比界面
