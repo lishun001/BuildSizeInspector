@@ -34,6 +34,11 @@ type Fact = {
   head?: string;
   base?: string;
   commits?: string[];
+  commit_count?: number;
+  file_count?: number;
+  matched_files?: number;
+  git_source?: string;
+  resource_path?: string | null;
   resource_match?: boolean;
   path_candidate?: boolean;
   still_listed?: boolean | null;
@@ -65,6 +70,7 @@ type Response = {
     evidence: Fact[];
     omitted: number;
     cached: boolean;
+    git_supplement?: boolean;
     selection: {
       keyword: string;
       min_bytes: number;
@@ -236,6 +242,18 @@ function Evidence({
         </ul>
       )}
       {fact.resource_match && <p>与本次变化的资源路径或 GUID 匹配。</p>}
+      {fact.resource_path && <code>{fact.resource_path}</code>}
+      {fact.kind === "git" && fact.file_count != null && (
+        <p>
+          范围内有 {fact.commit_count} 次提交、{fact.file_count}{" "}
+          个变更文件，其中 {fact.matched_files} 个与资源相符。
+        </p>
+      )}
+      {fact.kind === "git" &&
+        fact.resource_match === false &&
+        !fact.path_candidate && (
+          <p>同一提交范围内的改动，尚未匹配到变化资源。</p>
+        )}
       {fact.path_candidate && <p>仅路径后缀匹配，请核对 Unity 工程根目录。</p>}
       {fact.commits && fact.commits.length > 0 && (
         <p>
@@ -545,6 +563,22 @@ export function AIAnalysis({ comparisonId, admin, onFinding }: Props) {
           )}
           {data?.report && (
             <>
+              {!data.report.result?.git_supplement &&
+                facts.data?.items.some(
+                  (row) => row.git_source === "supplement",
+                ) && (
+                  <Alert
+                    type="info"
+                    showIcon
+                    title="此报告生成后补充了 Git 证据"
+                    description={
+                      <>
+                        <Link to="?tab=git">查看提交和文件变更</Link>
+                        。已有报告保持原样，重新分析或提问时会使用补充证据。
+                      </>
+                    }
+                  />
+                )}
               <div className="muted">
                 {data.report.model} ·{" "}
                 {data.report.result?.cached && "复用同一对比报告 · "}

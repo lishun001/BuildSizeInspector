@@ -162,3 +162,16 @@ make benchmark
 benchmark 产生精确 500 MiB/20,000 ZIP 条目与 50,000 条 Unity JSON，经过真实上传、prefork Worker 和两种分页各 50 次测量。报告 .buildsize/performance.json，明确为合成夹具；不代表真实 Unity APK、独占 SSD 或生产 SLA。CPU、内存配额、VM 规格、执行进程 RSS/cgroup 峰值分别记录；它们不能相加。临时大夹具会清理，报告保留。
 
 验收矩阵见 docs/validation/ACCEPTANCE_MATRIX.md，正式接入前核对所有 NOT_VERIFIED 项。
+
+## Git 配置和补充历史证据
+
+迁移至 `0010_git_settings` 后按[采集说明](../integrations/jenkins/README.md#在系统设置管理-git-采集)配置。新旧上报脚本均可上报构建，Git 开关和范围过滤需使用新版脚本。平台不托管 Git 凭据。
+
+运维可在受信任的本地检出中，按两端完整提交 ID 生成符合 `schemas/git-changes.schema.json` 的报告。仅对已有基线且缺少差异的指定比较，使用标准输入传递，单份最多 4 MiB。
+
+```bash
+docker compose --env-file .env.deploy -p buildsize -f deploy/compose.yaml exec -T api \
+  buildsize-admin supplement-git "$PROJECT_KEY" "$COMPARISON_ID" < git-changes.json
+```
+
+报告必须包含目标 run_id、基线构建 ID 和精确匹配的各仓库提交范围。重复导入同一份报告不新增记录，冲突拒绝覆盖。补充结果只对指定比较生效，随分析索引清理，不修改原始报告、门禁和已有 AI 结果，不自动调用模型。

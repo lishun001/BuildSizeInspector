@@ -176,6 +176,8 @@ export const stateText: Record<string, string> = {
   unsupported: "不支持",
   not_requested: "未采集",
   partial: "部分",
+  unrelated_history: "非祖先提交",
+  missing_base: "缺少基线提交",
   unavailable: "不可用",
   observed: "已观测事实",
   correlated: "有证据关联",

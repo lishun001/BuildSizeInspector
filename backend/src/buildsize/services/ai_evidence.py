@@ -17,13 +17,13 @@ from buildsize.db.models import (
     ChangeRecord,
     Comparison,
     FindingRow,
-    GitFileChangeRow,
-    GitRangeRow,
+    Project,
     UnityChangeRow,
     UnityContainerRow,
     UnityRecordRow,
 )
 from buildsize.domain.errors import BuildSizeError
+from buildsize.services import git_evidence as git
 from buildsize.services.ai_model import Selection
 from buildsize.services.bundles import bundle_files, registered_paths
 from buildsize.services.rules import duplicate_evidence
@@ -162,9 +162,9 @@ def _dependencies(bundles: list[Fact], keyword: str) -> list[Fact]:
 def _git(
     db: Session, comparison: Comparison, paths: set[str], guids: set[str], keyword: str
 ) -> list[Fact]:
-    summary = comparison.summary or {}
-    matched = summary.get("git_matched_repositories", [])
-    if not matched:
+    summary = git.summary(db, comparison)
+    repos = git.ranges(db, comparison, summary)
+    if not repos:
         return [
             {
                 "kind": "git",
@@ -172,65 +172,72 @@ def _git(
                 "status": summary.get("git_evidence_status", "missing"),
             }
         ]
-    ranges = db.scalars(
-        select(GitRangeRow)
-        .where(
-            GitRangeRow.revision_id == comparison.target_revision_id,
-            GitRangeRow.repo_key.in_(matched),
-        )
-        .order_by(GitRangeRow.repo_key)
-    ).all()
-    result = []
-    for repo in ranges:
-        files = []
-        query = (
-            select(GitFileChangeRow)
-            .where(GitFileChangeRow.range_id == repo.id)
-            .order_by(GitFileChangeRow.change_index)
-            .execution_options(yield_per=500)
-        )
-        for change in db.scalars(query):
-            names = [p for p in [change.old_path, change.new_path] if p]
-            related = change.source_guid in guids or any(
-                p.removesuffix(".meta") in paths for p in names
-            )
-            # 仓库可能包含多个 Unity 工程，只有相对后缀命中时单独标为候选。
-            candidate = any(
-                re.sub(r"^.+?/(?=Assets/|Packages/)", "", p.removesuffix(".meta")) in paths
-                for p in names
-            )
+    project = db.get(Project, comparison.project_id)
+    assert project
+    roots = {r.repo_key: r.unity_root for r in git.settings(project).repositories}
+    counts = git.counts(db, repos)
+    totals = []
+    hits: list[Fact] = []
+    candidates: list[Fact] = []
+    samples: list[Fact] = []
+    for repo in repos:
+        root = roots.get(repo.repo_key, "")
+        prefix = root + "/" if root and root != "." else ""
+        matched = 0
+        for change in git.files(db, repo):
+            names = list(dict.fromkeys(p for p in (change.old_path, change.new_path) if p))
             if keyword and not any(keyword in name.casefold() for name in [repo.repo_key, *names]):
                 continue
-            if related or candidate or keyword:
-                files.append(
+            clean = [p.removesuffix(".meta") for p in names]
+            exact = next(
+                (
+                    p.removeprefix(prefix)
+                    for p in clean
+                    if (not prefix or p.startswith(prefix)) and p.removeprefix(prefix) in paths
+                ),
+                None,
+            )
+            related = change.source_guid in guids or exact is not None
+            candidate = (
+                not related
+                and not root
+                and any(re.sub(r"^.+?/(?=Assets/|Packages/)", "", p) in paths for p in clean)
+            )
+            if related:
+                matched += 1
+            bucket = hits if related else candidates if candidate else samples
+            if len(bucket) < 8:
+                bucket.append(
                     {
                         "kind": "git",
-                        "title": " → ".join(dict.fromkeys(names)),
+                        "title": " → ".join(names),
                         "repo": repo.repo_key,
                         "status": change.status,
                         "resource_match": related,
-                        "path_candidate": candidate and not related,
+                        "path_candidate": candidate,
+                        "resource_path": exact,
                         "base": repo.base_revision,
                         "head": repo.head_revision,
                         "range_status": repo.range_status,
                     }
                 )
-            if len(files) >= 6:
-                break
-        result.append(
+        totals.append(
             {
                 "kind": "git",
                 "title": repo.repo_key,
+                "repo": repo.repo_key,
                 "status": summary["git_evidence_status"],
                 "base": repo.base_revision,
                 "head": repo.head_revision,
                 "commit_count": len(repo.commit_ids),
+                "file_count": counts[repo.repo_key],
+                "git_source": summary.get("git_source", "ci"),
+                "matched_files": matched,
                 "commits": repo.commit_ids[:5],
                 "range_status": repo.range_status,
             }
         )
-        result.extend(files)
-    return result[:14]
+    return (totals[:6] + hits + candidates + samples)[:14]
 
 
 def _source_links(db: Session, revision: AnalysisRevision, facts: list[Fact], field: str) -> None:
@@ -599,7 +606,10 @@ def evidence(db: Session, comparison: Comparison, query: Selection) -> list[Fact
     if scope in {"overview", "optimization", "dependencies", "bundle"}:
         facts.extend(_dependencies((target.summary or {}).get("asset_bundles", []), keyword))
     if scope in {"overview", "git", "unity", "bundle", "trend"}:
-        facts.extend(_git(db, comparison, paths, guids, keyword if scope == "git" else ""))
+        # 让匹配范围及最相关的文件在大比较中也能进入有界的模型输入。
+        git_facts = _git(db, comparison, paths, guids, keyword if scope == "git" else "")
+        facts[1:1] = git_facts[:3]
+        facts.extend(git_facts[3:])
     facts.extend(_rules(db, comparison, target))
     if scope in {"overview", "optimization"} and query.direction == "any":
         # 大文件即使没有增量也可排查，文件总长不能直接当作可节省量。

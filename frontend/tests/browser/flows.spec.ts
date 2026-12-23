@@ -281,6 +281,30 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
       exact: true,
     }),
   ).toBeVisible();
+  await page.getByRole("tab", { name: "Git 变更" }).click();
+  await expect(page.getByText("1 次提交 · 1 个变更文件")).toBeVisible();
+  await expect(
+    page.getByText("Demo/Assets/Scenes/Main.unity", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/工作区有未提交改动/)).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.screenshot({
+    path: "../.buildsize/git-comparison.png",
+    animations: "disabled",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 375, height: 1400 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.getByRole("navigation")).toHaveCount(1);
+  await expect(
+    page.getByRole("link", { name: "查看 AI 分析和资源关联" }),
+  ).toBeInViewport();
+  await page.screenshot({
+    path: "../.buildsize/git-comparison-mobile.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.getByRole("tab", { name: "AI 分析" }).click();
   await expect(page).toHaveURL(/tab=ai/);
   await expect(
@@ -411,7 +435,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await page.getByRole("button", { name: "关闭", exact: true }).click();
   await page.goto("/projects/demo-game/settings");
   await expect(page.getByText("项目磁盘占用")).toBeVisible();
-  await expect(page.getByText("合计 · 6 个文件")).toBeVisible();
+  await expect(page.getByText("合计 · 7 个文件")).toBeVisible();
   await expect(page.getByText("<0.01 MiB", { exact: true })).toBeVisible();
   await page.screenshot({
     path: "../.buildsize/storage-desktop.png",
@@ -517,7 +541,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
 
   await page.goto("/projects/demo-game");
   await page.getByRole("button", { name: /磁盘空间/ }).click();
-  await expect(page.getByText("合计 · 6 个文件")).toBeVisible();
+  await expect(page.getByText("合计 · 7 个文件")).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(
@@ -549,7 +573,7 @@ test("viewer 只读、跨项目隐藏及无基线/错误空态", async ({ page }
   await login(page, "viewer");
   await expect(page.getByRole("link", { name: "系统设置" })).toHaveCount(0);
   await page.goto("/projects/demo-game/settings");
-  await expect(page.getByText("合计 · 6 个文件")).toBeVisible();
+  await expect(page.getByText("合计 · 7 个文件")).toBeVisible();
   await expect(page.getByRole("button", { name: "预览清理" })).toHaveCount(0);
   await expect(
     page.getByText("只读：只有项目管理员可修改规则及查看审计。", {
@@ -645,4 +669,59 @@ test("系统配置受独立授权保护，密钥不回填，修改可跨刷新�
   await expect(page.getByText(/更换 Base URL 后/)).toBeVisible();
   await page.reload();
   await expect(url).toHaveValue("https://openrouter.ai/api/v1");
+});
+
+test("Git 设置按项目保存，限制采集范围", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "系统设置" }).click();
+  await page.getByRole("tab", { name: "Git 仓库" }).click();
+  await page.getByRole("button", { name: "选择仓库" }).first().click();
+  await page.getByLabel("Unity 工程根目录").fill("Demo");
+  await page.getByLabel("仓库网页地址").fill("https://github.com/example/game");
+  await page.getByRole("button", { name: "保存 Git 配置" }).click();
+  await expect(page.getByText("Git 配置已保存")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Unity 工程根目录")).toHaveValue("Demo");
+  await page.screenshot({
+    path: "../.buildsize/git-settings.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 375, height: 1400 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.getByRole("navigation")).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: "保存 Git 配置" }),
+  ).toBeInViewport();
+  await page.screenshot({
+    path: "../.buildsize/git-settings-mobile.png",
+    animations: "disabled",
+  });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  const builds = await page.request
+    .get("/api/v1/projects/demo-game/builds")
+    .then((r) => r.json());
+  const target = builds.items.find(
+    (item: { build_number: string }) => item.build_number === "browser-target",
+  );
+  await page.goto(`/comparisons/${target.comparison_id}?tab=git`);
+  const commit = page.getByRole("link", { name: /game · 333333333333/ });
+  await expect(commit).toHaveAttribute(
+    "href",
+    "https://github.com/example/game/commit/" + "3".repeat(40),
+  );
+  await expect(commit.locator("code")).toHaveCSS(
+    "text-decoration-line",
+    "underline",
+  );
+  await page.screenshot({
+    path: "../.buildsize/git-linked-mobile.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await page.screenshot({
+    path: "../.buildsize/git-linked.png",
+    animations: "disabled",
+  });
 });

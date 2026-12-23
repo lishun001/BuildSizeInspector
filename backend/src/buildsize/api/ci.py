@@ -15,6 +15,7 @@ from buildsize.domain.errors import BuildSizeError
 from buildsize.services.builds import audit, authorized_build, validate_link
 from buildsize.services.common import aware, now
 from buildsize.services.comparisons import profile_key, select_candidate
+from buildsize.services.git_evidence import collection
 
 router = APIRouter(prefix="/api/v1")
 
@@ -44,6 +45,7 @@ def baseline(
         return {
             "status": "NO_BASELINE",
             "reason": "invalid_clock",
+            "git_collection": collection(project),
             "base_build_id": None,
             "analysis_revision": None,
             "repositories": [],
@@ -67,6 +69,7 @@ def baseline(
     repositories = (build.build_metadata or {}).get("repositories", []) if build else []
     return {
         "status": "CANDIDATE" if build else "NO_BASELINE",
+        "git_collection": collection(project),
         "reason": reason,
         "base_build_id": str(build.id) if build else None,
         "analysis_revision": str(revision.id) if revision else None,

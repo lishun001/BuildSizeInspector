@@ -201,6 +201,9 @@ old_bytes 和 new_bytes 指两次构建的同一指标。禁止将它们描述�
 APK 压缩、Unity Player 序列化、Bundle 内序列化、重复候选不能相加。
 包名换哈希不等于新增资源。移出可能是移动或分包。仅依据实际设置变化关联。
 Git 范围不能证明责任，依赖重叠不能证明可删除。建议须可操作，包含复测步骤。
+Git 的 file_count 是范围内文件总数。仅 resource_match 为 true 可说明与变化资源的路径或 GUID
+匹配。其它文件仅是同期变更，禁止归因。partial 可能有未提交改动或缺少部分仓库。
+Git 证据存在时说明提交和文件数量、匹配情况与复核建议，引用对应 git 证据。
 仅当 base_apk_paths、target_apk_paths 或 bundle 明确对应时，
 才能在同一条结论中引用 APK 文件和 Unity 资源。避免无证据映射。
 scope 的 matched 与 shown 不同时只列样本。still_listed 为 true 表示其他包仍有该路径。

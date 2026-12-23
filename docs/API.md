@@ -98,6 +98,13 @@ publish_state 支持 publishing/published/failed/not_published。published 必�
 
 自动比较在同一项目锁和 fencing 发布事务中冻结基线/规则并写 findings；手动比较在创建时冻结规则。已发布报告不随配置改变；需要新的规则结果应新建比较或重分析。quality_gate 为 PASS/WARN/SKIPPED，absolute_budget_gate 独立，APK 总量类规则 metric=none（因为总量含容器开销）。两类门禁都不使 CI 失败。
 
+## Git 配置与变更
+
+- `GET /settings/git/projects` 列出当前 Web 用户可管理的项目。Git 配置仅授予对应项目的管理员，不赋予 AI 系统管理权限。
+- `GET /projects/{key}/git-settings` 返回版本、采集开关、仓库设置和最近有分析结果的构建检出的仓库。使用 `PUT` 提交 `enabled`、`repositories`，带同源 Origin、CSRF 和 `If-Match` 版本。仓库项包含唯一 `repo_key`、Unity 工程相对根目录 `unity_root` 和可选 HTTPS 仓库网页 `web_url`。不接受网页地址中的凭据或参数。
+- `GET /projects/{key}/baseline-candidate` 增加 `git_collection.enabled` 和 `git_collection.repo_keys`，标识列表为空表示全部已检出仓库。采集端不会从网页配置读取本机目录或远程执行命令。
+- `GET /comparisons/{id}/git` 核对双方项目权限，返回范围状态、来源、各仓库两端版本及工作区状态、提交和文件列表。可按 `repo_key` 筛选列表，`commit_offset` 翻提交页，`offset` 翻文件页，共用 `limit`（1–200）。计数覆盖当前比较的匹配范围。缺失为 null，未提交内容不进入差异。
+
 ## 系统 AI 配置
 
 登录和 `GET /auth/me` 返回 `can_manage_ai`。以下接口仅允许单独授权的 Web 用户。项目角色和 CI 令牌均不赋予系统配置权限。未登录返回 401，无权返回 404。

@@ -16,7 +16,10 @@ from buildsize.auth.service import ALLOWED_SCOPES, create_user, issue_token
 from buildsize.config import Config
 from buildsize.db.models import ApiToken, AuditEvent, Membership, Project, User
 from buildsize.db.session import make_engine
-from buildsize.domain.contracts import ProjectKey
+from buildsize.domain.contracts import GitChanges, ProjectKey
+from buildsize.domain.errors import BuildSizeError
+from buildsize.domain.validation import parse_json
+from buildsize.services.git_evidence import supplement
 
 
 def main() -> int:
@@ -39,6 +42,9 @@ def main() -> int:
     token.add_argument("--days", type=int, default=30)
     revoke = commands.add_parser("revoke-token", help="按 token UUID 撤销")
     revoke.add_argument("token_id", type=uuid.UUID)
+    git = commands.add_parser("supplement-git", help="从标准输入补充指定比较的 Git 证据")
+    git.add_argument("project")
+    git.add_argument("comparison_id", type=uuid.UUID)
     args = parser.parse_args()
     try:
         config = Config.from_env()
@@ -76,6 +82,15 @@ def main() -> int:
                 if project is None:
                     raise ValueError("项目不存在")
                 project_id = project.id
+                if args.command == "supplement-git":
+                    raw = sys.stdin.buffer.read(4 * 1024**2 + 1)
+                    if len(raw) > 4 * 1024**2:
+                        raise ValueError("补充证据不能超过 4 MiB")
+                    report = GitChanges.model_validate(parse_json(raw))
+                    added = supplement(db, project, args.comparison_id, report)
+                    db.commit()
+                    print(json.dumps({"status": "added" if added else "unchanged"}))
+                    return 0
                 if args.command == "grant":
                     user = db.scalar(select(User).where(User.username == args.username))
                     if user is None:
@@ -115,6 +130,9 @@ def main() -> int:
             print(json.dumps(result, ensure_ascii=False))
         engine.dispose()
         return 0
+    except BuildSizeError as exc:
+        print(exc.message, file=sys.stderr)
+        return 2
     except IntegrityError:
         print("对象已存在或违反唯一约束", file=sys.stderr)
         return 2

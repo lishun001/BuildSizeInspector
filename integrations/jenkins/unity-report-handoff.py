@@ -79,6 +79,7 @@ def git(path, *args, deadline=None):
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_OPTIONAL_LOCKS": "0",
                 "GIT_NO_LAZY_FETCH": "1",
+                "GIT_NO_REPLACE_OBJECTS": "1",
             },
             stdout=output,
             stderr=subprocess.DEVNULL,
@@ -456,13 +457,17 @@ def git_changes(api, context, meta):
     candidate = api.request(
         "GET", f"/projects/{key}/baseline-candidate?" + urlencode(query, doseq=True), None, {}
     )
-    if candidate["status"] != "CANDIDATE":
+    policy = candidate.get("git_collection", {})
+    if not policy.get("enabled", True) or candidate["status"] != "CANDIDATE":
         return None
+    selected = set(policy.get("repo_keys", []))
     base = {row["repo_key"]: row["revision"] for row in candidate["repositories"]}
     deadline = time.monotonic() + 30
     remaining = JSON_LIMIT - 2 * 1024**2
     ranges = []
     for repo in meta["repositories"]:
+        if selected and repo["repo_key"] not in selected:
+            continue
         start = base.get(repo["repo_key"])
         end = repo["revision"]
         row = {
@@ -483,7 +488,13 @@ def git_changes(api, context, meta):
         try:
             git(path, "cat-file", "-e", start + "^{commit}", deadline=deadline)
             row["range_status"] = "failed"
-            git(path, "merge-base", "--is-ancestor", start, end, deadline=deadline)
+            ancestor = True
+            try:
+                git(path, "merge-base", "--is-ancestor", start, end, deadline=deadline)
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 1:
+                    raise
+                ancestor = False
             commits = (
                 git(
                     path,
@@ -535,7 +546,10 @@ def git_changes(api, context, meta):
                     }
                 )
             row.update(
-                range_status="complete", is_ancestor=True, commit_ids=commits, changes=changes
+                range_status="complete" if ancestor else "unrelated_history",
+                is_ancestor=ancestor,
+                commit_ids=commits,
+                changes=changes,
             )
             remaining -= len(encode(row))
             if remaining < 0:

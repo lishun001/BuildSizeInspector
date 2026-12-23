@@ -100,13 +100,8 @@ function SettingsForm({
   }
 
   return (
-    <section className="ai-config-page">
-      <div className="page-head">
-        <div>
-          <h1>系统设置</h1>
-          <p className="muted">以下设置对所有项目生效。保存后无需重启服务。</p>
-        </div>
-      </div>
+    <>
+      <p className="muted">以下设置对所有项目生效。保存后无需重启服务。</p>
       <Card
         title="AI 配置"
         extra={
@@ -235,6 +230,6 @@ function SettingsForm({
           </div>
         </Form>
       </Card>
-    </section>
+    </>
   );
 }

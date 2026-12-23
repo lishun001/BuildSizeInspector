@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 from test_async_pipeline import publisher, require_services, worker
-from test_ci_pipeline import live_api
+from test_ci_pipeline import live_api, rewrite
 from test_pipeline import Harness, result, run, submission, submit
 from test_pipeline import pipeline as pipeline
 from test_retention import age
@@ -141,10 +141,48 @@ def test_real_browser_flows(pipeline: Harness, monkeypatch):
         "browser-target",
         target_entries,
         age=60,
-        reports=bundle_report(
-            target_bundle_path,
-            target_bundle_content,
-            {"Assets/Scenes/Main.unity": 1572864, "Assets/UI/NewMenu.prefab": 103},
+        reports={
+            "git_changes": {},
+            **bundle_report(
+                target_bundle_path,
+                target_bundle_content,
+                {"Assets/Scenes/Main.unity": 1572864, "Assets/UI/NewMenu.prefab": 103},
+            ),
+        },
+    )
+    metadata = json.loads(payloads["build_meta"])
+    metadata["repositories"][0].update(revision="3" * 40, dirty=True)
+    rewrite(manifest, payloads, "build_meta", metadata)
+    path_in_git = "Demo/Assets/Scenes/Main.unity"
+    rewrite(
+        manifest,
+        payloads,
+        "git_changes",
+        dict(
+            schema_version=1,
+            run_id=manifest["run_id"],
+            requested_base_build_id=first,
+            warnings=[],
+            repositories=[
+                dict(
+                    repo_key="game",
+                    base_revision="1" * 40,
+                    head_revision="3" * 40,
+                    range_status="complete",
+                    is_ancestor=True,
+                    commit_ids=["3" * 40],
+                    changes=[
+                        dict(
+                            status="M",
+                            old_path=path_in_git,
+                            new_path=path_in_git,
+                            old_blob=None,
+                            new_blob=None,
+                            source_guid=None,
+                        )
+                    ],
+                )
+            ],
         ),
     )
     paths = {}

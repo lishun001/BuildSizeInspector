@@ -41,6 +41,8 @@ class Project(Entity):
     key: Mapped[str] = mapped_column(String(63), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     rules_version: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    git_version: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    git_settings: Mapped[dict[str, Any] | None] = mapped_column(JSON_VALUE)
     expected_layers: Mapped[list[str]] = mapped_column(
         JSON_VALUE,
         default=lambda: ["unity_report", "asset_importers", "settings"],
@@ -426,6 +428,13 @@ class DistributionLink(Entity):
     publish_state: Mapped[str] = mapped_column(String(32))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_VALUE)
     __table_args__ = (UniqueConstraint("build_id", "provider", name="uq_distribution_provider"),)
+
+
+class GitSupplement(Base):
+    __tablename__ = "git_supplements"
+    comparison_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comparisons.id"), primary_key=True)
+    report: Mapped[dict[str, Any]] = mapped_column(JSON_VALUE, deferred=True)
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON_VALUE)
 
 
 class GitRangeRow(Entity):

@@ -35,6 +35,7 @@ from buildsize.db.models import (
 from buildsize.domain.contracts import Contract, RunId, Submission
 from buildsize.domain.errors import BuildSizeError
 from buildsize.services import builds as service
+from buildsize.services import git_evidence
 from buildsize.services.common import aware
 from buildsize.services.comparisons import create_manual
 from buildsize.storage.local import BlobStorage, LocalBlobStorage
@@ -562,7 +563,7 @@ def comparison(comparison_id: uuid.UUID, actor: Auth, db: DB) -> dict[str, Any]:
         "target_analysis_revision": str(row.target_revision_id),
         "policy_version": row.policy_version,
         "selection_reason": row.selection_reason,
-        "result": summary_view(row.summary),
+        "result": summary_view(git_evidence.summary(db, row)) if row.summary else None,
         "error_code": row.error_code,
     }
 

@@ -20,6 +20,7 @@ from buildsize.db.models import (
     Comparison,
     GitFileChangeRow,
     GitRangeRow,
+    GitSupplement,
     Job,
     Project,
     UnityContainerRow,
@@ -310,6 +311,10 @@ def apply_plan(db: Session, storage: BlobStorage, value: dict[str, Any]) -> None
         container_ids = select(UnityContainerRow.id).where(UnityContainerRow.revision_id == rid)
         db.execute(delete(UnityRecordRow).where(UnityRecordRow.container_id.in_(container_ids)))
         range_ids = select(GitRangeRow.id).where(GitRangeRow.revision_id == rid)
+        affected = select(Comparison.id).where(
+            (Comparison.target_revision_id == rid) | (Comparison.base_revision_id == rid)
+        )
+        db.execute(delete(GitSupplement).where(GitSupplement.comparison_id.in_(affected)))
         db.execute(delete(GitFileChangeRow).where(GitFileChangeRow.range_id.in_(range_ids)))
         for model in (
             ApkEntryRow,

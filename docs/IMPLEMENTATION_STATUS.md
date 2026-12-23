@@ -2,6 +2,13 @@
 
 更新日期：2026-12-23，Asia/Shanghai。
 
+## Git 仓库配置、比较与 AI 关联
+
+- 系统设置按项目管理采集开关、仓库标识、Unity 根目录和提交链接。比较页展示已匹配的 Git 范围，提交与文件独立分页。补充证据不改变封存产物或历史 AI 结果。见 [ADR-014](adr/ADR-014-git-settings.md)。
+- `make test-postgres-container` 通过 226 项，涵盖迁移回退、设置权限和版本、差异采集、范围错配、历史补充幂等与不可覆盖、分页及模型输入。常规浏览器与使用合成数据的 `BUILDSIZE_LIVE_AI_TEST=1 make browser-test` 各通过 4 个 Playwright 场景。后者额外核对 375px 固定视口的导航及页尾操作。截图在 `.buildsize/git-*.png`。
+- `make lint`、`make typecheck`、`make build` 通过。保留 Vite 主包大小提示。Impeccable 唯一提示为原有增量图零刻度。GemCrew 脚本与平台提供的脚本逐字节一致，使用 Python 3.8 语法解析通过。在 #110 和 #111 的已提交版本上对照本地 CLI 与 Jenkins 采集器，两者均得到 3 次提交和 5 个文件，路径、状态和提交 ID 一致。
+- NOT_VERIFIED 包括真实 Jenkins 下一次构建上报及未提交改动的内容。
+
 ## 系统设置与 AI 配置
 
 - 「系统设置 → AI 配置」支持修改公网 HTTPS Base URL、密钥、模型和两项开关。测试连接使用表单草稿与固定指令。保存后 API、Worker 按任务读取新版本，旧任务不会改发至新服务。权限由本地管理命令单独授予，见 [ADR-013](adr/ADR-013-ai-settings.md)。

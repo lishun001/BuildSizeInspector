@@ -29,6 +29,7 @@ import { api, setCsrf } from "./api";
 import { ProjectStorage } from "./ProjectStorage";
 import { AIAnalysis } from "./AIAnalysis";
 import { AISettings } from "./AISettings";
+import { GitSettings, GitChanges } from "./Git";
 import {
   Blank,
   Bytes,
@@ -1638,6 +1639,7 @@ function ComparisonPage() {
   const data = useData<Comparison>(`/comparisons/${id}`, tick);
   const requestedTab = params.get("tab");
   const tab =
+    requestedTab === "git" ||
     requestedTab === "ai" ||
     requestedTab === "unity" ||
     requestedTab === "config" ||
@@ -1786,7 +1788,12 @@ function ComparisonPage() {
             {
               key: "git",
               label: "Git 证据",
-              children: <Status value={result.git_evidence_status} />,
+              children: (
+                <>
+                  <Status value={result.git_evidence_status} />
+                  <Link to="?tab=git">查看变更</Link>
+                </>
+              ),
             },
             {
               key: "finding",
@@ -1982,6 +1989,13 @@ function ComparisonPage() {
                   列表仅预览字段值，完整元数据可从两端构建下载。
                 </p>
               </Card>
+            ),
+          },
+          {
+            key: "git",
+            label: "Git 变更",
+            children: tab === "git" && (
+              <GitChanges key={c.comparison_id} id={c.comparison_id} />
             ),
           },
           {
@@ -2385,7 +2399,12 @@ function SettingsPage() {
 }
 export default function App() {
   const [user, setUser] = useState<Session | null>();
-  const inSettings = useLocation().pathname.startsWith("/settings/");
+  const locationPath = useLocation().pathname;
+  const inSettings = locationPath.startsWith("/settings/");
+  const gitProjects = useData<{ items: Pick<Project, "name" | "key">[] }>(
+    user ? "/settings/git/projects" : null,
+  );
+  const canGit = !!gitProjects.data?.items.length;
   const [error, setError] = useState<Error>();
   const navigate = useNavigate();
   useEffect(() => {
@@ -2419,7 +2438,7 @@ export default function App() {
       <Login
         done={(account) => {
           setUser(account);
-          if (!inSettings || !account.can_manage_ai) navigate("/projects");
+          if (!inSettings) navigate("/projects");
         }}
       />
     );
@@ -2437,10 +2456,10 @@ export default function App() {
           >
             项目与构建
           </Link>
-          {user.can_manage_ai && (
+          {(user.can_manage_ai || canGit) && (
             <Link
               className="nav-link"
-              to="/settings/ai"
+              to={user.can_manage_ai ? "/settings/ai" : "/settings/git"}
               aria-current={inSettings ? "page" : undefined}
             >
               系统设置
@@ -2474,9 +2493,39 @@ export default function App() {
         <main className="content">
           <Routes>
             <Route path="/projects" element={<Projects />} />
-            {user.can_manage_ai && (
-              <Route path="/settings/ai" element={<AISettings />} />
-            )}
+            <Route
+              path="/settings/:section"
+              element={
+                <section className="ai-config-page">
+                  <div className="page-head">
+                    <h1>系统设置</h1>
+                  </div>
+                  <Tabs
+                    activeKey={locationPath}
+                    onChange={(next) => navigate(next)}
+                    items={[
+                      ...(user.can_manage_ai
+                        ? [{ key: "/settings/ai", label: "AI 服务" }]
+                        : []),
+                      ...(canGit
+                        ? [{ key: "/settings/git", label: "Git 仓库" }]
+                        : []),
+                    ]}
+                  />
+                  {locationPath === "/settings/ai" && user.can_manage_ai ? (
+                    <AISettings />
+                  ) : gitProjects.error ? (
+                    <ErrorBox error={gitProjects.error} />
+                  ) : !gitProjects.data ? (
+                    <Loading />
+                  ) : locationPath === "/settings/git" && canGit ? (
+                    <GitSettings projects={gitProjects.data.items} />
+                  ) : (
+                    <Navigate to="/projects" replace />
+                  )}
+                </section>
+              }
+            />
             <Route path="/projects/:key" element={<ProjectPage />} />
             <Route path="/projects/:key/settings" element={<SettingsPage />} />
             <Route path="/builds/:id" element={<BuildPage />} />

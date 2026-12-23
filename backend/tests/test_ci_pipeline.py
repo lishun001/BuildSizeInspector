@@ -179,9 +179,12 @@ def test_portable_git_evidence_preserves_paths_and_uses_real_range(tmp_path):
     context = {"workspace": str(tmp_path), "run_id": meta["run_id"]}
 
     class Api:
+        policy = {}
+
         def request(self, method, path, body, headers):
             assert method == "GET" and "baseline-candidate?" in path
             return {
+                "git_collection": self.policy,
                 "status": "CANDIDATE",
                 "base_build_id": "base",
                 "repositories": [{"repo_key": "game", "revision": start}],
@@ -191,6 +194,11 @@ def test_portable_git_evidence_preserves_paths_and_uses_real_range(tmp_path):
     assert data.repositories[0].commit_ids == [end]
     assert data.repositories[0].changes[0].new_path == "新图 标.txt"
     assert data.repositories[0].changes[0].status == "R"
+    api = Api()
+    api.policy = {"enabled": False}
+    assert helper["git_changes"](api, context, meta) is None
+    api.policy = {"enabled": True, "repo_keys": ["art"]}
+    assert not helper["git_changes"](api, context, meta)["repositories"]
 
 
 def test_live_cli_two_git_repositories_and_pgyer(pipeline: Harness, clean_ci) -> None:
@@ -760,6 +768,10 @@ def test_candidate_and_manual_git_range_mismatch(pipeline: Harness) -> None:
     path = "/api/v1/projects/demo-game/baseline-candidate"
     assert h.client.get(path, params=query, headers=h.other_headers).status_code == 404
     assert h.client.get(path, params=query, headers=h.headers).json()["base_build_id"] == first
+    assert h.client.get(path, params=query, headers=h.headers).json()["git_collection"] == {
+        "enabled": True,
+        "repo_keys": [],
+    }
     assert (
         h.client.get(path, params={**query, "branch": "other"}, headers=h.headers).json()["status"]
         == "NO_BASELINE"

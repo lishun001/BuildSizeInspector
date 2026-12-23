@@ -14,7 +14,7 @@ from buildsize.services import ai_model, ai_settings
 from buildsize.services.ai_evidence import evidence, model_facts
 from buildsize.services.common import aware, fingerprint
 
-PROMPT_VERSION = "2"
+PROMPT_VERSION = "3"
 
 
 def _key(comparison_id: uuid.UUID, user_id: uuid.UUID | None, key: str) -> str:
@@ -203,5 +203,6 @@ def generate(engine: Engine, config: Config, job_id: uuid.UUID) -> dict[str, Any
         "signature": signature,
         "cached": cached is not None,
         "evidence_count": len(supplied),
+        "git_supplement": any(row.get("git_source") == "supplement" for row in supplied),
         "omitted": omitted,
     }

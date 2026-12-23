@@ -233,9 +233,13 @@ def collect(
     }
     ranges = []
     warnings = []
+    policy = (candidate or {}).get("git_collection", {})
+    selected = set(policy.get("repo_keys", []))
     if candidate is None:
         warnings.append("API 未配置，未查询基线；failed 范围不是没有修改。")
     for repo, prepared in zip(repos, context["repositories"], strict=True):
+        if not policy.get("enabled", True) or selected and repo["repo_key"] not in selected:
+            continue
         ranges.append(
             changes(
                 Path(prepared["path"]),
@@ -260,11 +264,10 @@ def collect(
             _copy(apk, staging / "game.apk", 2 * 1024**3)
         payloads: list[dict[str, Any]] = [{"role": "apk", "filename": "game.apk"}]
         write_json(meta.model_dump(mode="json"), staging / "build-meta.json")
-        write_json(git_report.model_dump(mode="json"), staging / "git-changes.json")
-        payloads += [
-            {"role": "build_meta", "filename": "build-meta.json"},
-            {"role": "git_changes", "filename": "git-changes.json"},
-        ]
+        payloads.append({"role": "build_meta", "filename": "build-meta.json"})
+        if policy.get("enabled", True):
+            write_json(git_report.model_dump(mode="json"), staging / "git-changes.json")
+            payloads.append({"role": "git_changes", "filename": "git-changes.json"})
         for filename, path in captured.items():
             role = ROLES.get(filename)
             if role:
