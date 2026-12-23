@@ -719,9 +719,18 @@ test("Git 设置按项目保存，限制采集范围", async ({ page }) => {
     path: "../.buildsize/git-linked-mobile.png",
     animations: "disabled",
   });
-  await page.setViewportSize({ width: 1440, height: 1080 });
+  await page.setViewportSize({ width: 1440, height: 880 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.getByRole("navigation")).toHaveCount(1);
+  await expect(
+    page.getByRole("link", { name: "查看变更", exact: true }),
+  ).toBeVisible();
   await page.screenshot({
-    path: "../.buildsize/git-linked.png",
+    path: "../.buildsize/git-first-viewport.png",
+    animations: "disabled",
+  });
+  await page.locator(".git-changes").screenshot({
+    path: "../.buildsize/git-linked-panel.png",
     animations: "disabled",
   });
 });

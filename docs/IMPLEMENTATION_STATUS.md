@@ -7,7 +7,9 @@
 - 系统设置按项目管理采集开关、仓库标识、Unity 根目录和提交链接。比较页展示已匹配的 Git 范围，提交与文件独立分页。补充证据不改变封存产物或历史 AI 结果。见 [ADR-014](adr/ADR-014-git-settings.md)。
 - `make test-postgres-container` 通过 226 项，涵盖迁移回退、设置权限和版本、差异采集、范围错配、历史补充幂等与不可覆盖、分页及模型输入。常规浏览器与使用合成数据的 `BUILDSIZE_LIVE_AI_TEST=1 make browser-test` 各通过 4 个 Playwright 场景。后者额外核对 375px 固定视口的导航及页尾操作。截图在 `.buildsize/git-*.png`。
 - `make lint`、`make typecheck`、`make build` 通过。保留 Vite 主包大小提示。Impeccable 唯一提示为原有增量图零刻度。GemCrew 脚本与平台提供的脚本逐字节一致，使用 Python 3.8 语法解析通过。在 #110 和 #111 的已提交版本上对照本地 CLI 与 Jenkins 采集器，两者均得到 3 次提交和 5 个文件，路径、状态和提交 ID 一致。
-- NOT_VERIFIED 包括真实 Jenkins 下一次构建上报及未提交改动的内容。
+- Linux 已部署 `6ecb947` 并迁移至 `0010_git_settings`。迁移前无活动任务，备份数据库及 276 个 Blob，保留回滚镜像标签 `rollback-13dd9e4-20261223T152132Z`。仅对 GemCrew #110 → #111 导入一份补充证据，保持原始构建报告和已有 AI 结果不变。两端工作区均有未提交改动，范围为部分证据。
+- GemCrew 仅在 `feature_package_1.3.0` 推送 `96b252cb`，改动仅限采集脚本。线上项目选择 game 仓库，Unity 工程根目录为 GemCrew。首次实际关联检查发现，按体积变化筛选会遗漏序列化等大、字节未知以及只有导入记录变化的文件。新增测试复现后分别标注关联类型，避免用匹配代替增长证据。
+- NOT_VERIFIED 包括真实 Jenkins 下一次构建上报、未提交改动的内容、生产账号登录后的页面操作及本次备份恢复演练。桌面长截图曾出现重复页首，用单一导航断言、完整面板及手机截图复核。
 
 ## 系统设置与 AI 配置
 

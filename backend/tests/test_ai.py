@@ -19,10 +19,12 @@ from buildsize.jobs.worker import execute_job
 from buildsize.services import ai_model
 
 
-def sample(h):
+def sample(h, *, same_size=False):
     build = None
     for index in range(2):
-        payload = reports(size=100 if index else 250, format="ASTC_6x6" if index else "RGBA32")
+        payload = reports(
+            size=100 if index or same_size else 250, format="ASTC_6x6" if index else "RGBA32"
+        )
         files = {
             "assets/sound.bin": b"s" * (50 if index else 250),
             "assets/level.bundle": b"level" + bytes([index]),
@@ -40,7 +42,7 @@ def sample(h):
                 "name": path[7:],
                 "content_sha256": sha256(files[path]).hexdigest(),
                 "asset_paths": [name, "Assets/Shared.png"],
-                "asset_packed_bytes": {name: 240 if index else 40},
+                "asset_packed_bytes": {name: 240 if index or same_size else 40},
                 "dependencies": ["ui.bundle"] if name.endswith("prefab") else [],
                 "asset_dependencies": {name: ["Assets/Shared.png"]},
             }
@@ -80,6 +82,10 @@ def sample(h):
                     }
                 ],
             }
+            if same_size:
+                changes = git["repositories"][0]["changes"]
+                for path in ("Game/Assets/Level.prefab", "Game/Assets/Shared.png"):
+                    changes.append(dict(changes[0], old_path=path, new_path=path, source_guid=None))
             rewrite(manifest, raw, "git_changes", git)
         build, job = submit(h, manifest, raw)
         run(h, job)

@@ -160,7 +160,7 @@ def _dependencies(bundles: list[Fact], keyword: str) -> list[Fact]:
 
 
 def _git(
-    db: Session, comparison: Comparison, paths: set[str], guids: set[str], keyword: str
+    db: Session, comparison: Comparison, paths: dict[str, str], guids: dict[str, str], keyword: str
 ) -> list[Fact]:
     summary = git.summary(db, comparison)
     repos = git.ranges(db, comparison, summary)
@@ -175,6 +175,26 @@ def _git(
     project = db.get(Project, comparison.project_id)
     assert project
     roots = {r.repo_key: r.unity_root for r in git.settings(project).repositories}
+    # 导入记录可能变化而序列化字节不变。只投影关联键，不载入导入设置原文。
+    imports = (
+        select(
+            UnityChangeRow.source_guid,
+            UnityChangeRow.details["old"]["source_path"].as_string(),
+            UnityChangeRow.details["new"]["source_path"].as_string(),
+        )
+        .where(
+            UnityChangeRow.comparison_id == comparison.id,
+            UnityChangeRow.kind == "importer",
+            UnityChangeRow.status == "CHANGED",
+        )
+        .execution_options(yield_per=500)
+    )
+    for guid, old, new in db.execute(imports):
+        if guid:
+            guids.setdefault(guid, "导入记录有变化")
+        for path in (old, new):
+            if path:
+                paths.setdefault(path, "导入记录有变化")
     counts = git.counts(db, repos)
     totals = []
     hits: list[Fact] = []
@@ -197,7 +217,8 @@ def _git(
                 ),
                 None,
             )
-            related = change.source_guid in guids or exact is not None
+            reason = paths.get(exact or "") or guids.get(change.source_guid or "")
+            related = reason is not None
             candidate = (
                 not related
                 and not root
@@ -216,6 +237,7 @@ def _git(
                         "resource_match": related,
                         "path_candidate": candidate,
                         "resource_path": exact,
+                        "link_reason": reason,
                         "base": repo.base_revision,
                         "head": repo.head_revision,
                         "range_status": repo.range_status,
@@ -365,8 +387,8 @@ def _changes(
     base: AnalysisRevision,
     target: AnalysisRevision,
     query: Selection,
-    paths: set[str],
-    guids: set[str],
+    paths: dict[str, str],
+    guids: dict[str, str],
 ) -> dict[str, list[Fact]]:
     # 查询只从当前比较的索引选取，模型提供的路径只用于字面子串过滤。
     groups: dict[str, list[Fact]] = {"apk": [], "unity": [], "bundle": []}
@@ -397,8 +419,14 @@ def _changes(
             )
         for resource in compare_bundle_resources(bundle, ""):
             if resource.status in {"UNKNOWN", "SAME_SIZE"}:
+                paths.setdefault(
+                    resource.path,
+                    "Bundle 清单匹配，单项大小未知"
+                    if resource.status == "UNKNOWN"
+                    else "Bundle 清单匹配，序列化大小相同",
+                )
                 continue
-            paths.add(resource.path)
+            paths[resource.path] = "Bundle 内资源清单或序列化大小有变化"
             if _matches(
                 query, resource.path + " " + title, resource.status, resource.delta_packed_bytes
             ):
@@ -459,9 +487,10 @@ def _changes(
     )
     for row in db.scalars(assets):
         asset = row.details
-        paths.update(asset["old_paths"] + asset["new_paths"])
+        for path in asset["old_paths"] + asset["new_paths"]:
+            paths[path] = "Unity 资源记录有变化"
         if row.source_guid:
-            guids.add(row.source_guid)
+            guids[row.source_guid] = "Unity 资源记录有变化"
         name = next(iter(asset["new_paths"] or asset["old_paths"]), row.asset_type or "未归属")
         if _matches(query, name + " " + (row.asset_type or ""), row.status, row.delta_packed_bytes):
             groups["unity"].append(
@@ -596,8 +625,8 @@ def evidence(db: Session, comparison: Comparison, query: Selection) -> list[Fact
     ):
         raise BuildSizeError("ANALYSIS_NOT_AVAILABLE", "分析修订不可用")
     facts = _overview(db, comparison, base, target, query)
-    paths: set[str] = set()
-    guids: set[str] = set()
+    paths: dict[str, str] = {}
+    guids: dict[str, str] = {}
     if base:
         groups = _changes(db, comparison, base, target, query, paths, guids)
         _add_samples(db, comparison, base, target, query, groups, facts)

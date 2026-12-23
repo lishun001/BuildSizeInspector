@@ -65,6 +65,19 @@ def test_comparison_git_files_commits_and_model(pipeline):
     assert "Assets/A.png.meta" in payload and "3" * 40 not in payload and "https://" not in payload
 
 
+def test_git_association_without_measured_growth(pipeline):
+    h = pipeline
+    url = sample(h, same_size=True)
+    headers = {**admin_login(h), "If-Match": '"0"'}
+    assert h.client.put(SETTINGS, headers=headers, json=CONFIG).status_code == 200
+    facts = h.client.get(url + "/evidence").json()["items"]
+    rows = {r["title"]: r for r in model_facts(facts) if r["kind"] == "git"}
+    assert rows["Game/Assets/Shared.png"]["link_reason"] == "Bundle 清单匹配，单项大小未知"
+    assert rows["Game/Assets/Level.prefab"]["link_reason"] == "Bundle 清单匹配，序列化大小相同"
+    assert rows["Assets/A.png.meta"]["link_reason"] == "导入记录有变化"
+    assert rows["game"]["matched_files"] == 3
+
+
 def test_missing_git_is_not_zero(pipeline):
     h = pipeline
     for index in range(2):

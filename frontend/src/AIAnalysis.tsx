@@ -40,6 +40,7 @@ type Fact = {
   git_source?: string;
   resource_path?: string | null;
   resource_match?: boolean;
+  link_reason?: string;
   path_candidate?: boolean;
   still_listed?: boolean | null;
   total_compressed_bytes?: number;
@@ -241,7 +242,12 @@ function Evidence({
           ))}
         </ul>
       )}
-      {fact.resource_match && <p>与本次变化的资源路径或 GUID 匹配。</p>}
+      {fact.resource_match && (
+        <p>
+          {fact.link_reason || "与本次变化的资源路径或 GUID 匹配"}
+          。匹配关系不能单独证明 APK 体积变化。
+        </p>
+      )}
       {fact.resource_path && <code>{fact.resource_path}</code>}
       {fact.kind === "git" && fact.file_count != null && (
         <p>
