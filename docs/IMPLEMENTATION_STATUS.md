@@ -7,7 +7,8 @@
 - 「系统设置 → AI 配置」支持修改公网 HTTPS Base URL、密钥、模型和两项开关。测试连接使用表单草稿与固定指令。保存后 API、Worker 按任务读取新版本，旧任务不会改发至新服务。权限由本地管理命令单独授予，见 [ADR-013](adr/ADR-013-ai-settings.md)。
 - `make test-postgres-container` 通过 222 项，包含迁移回退、权限授予和撤销、密钥保密、CSRF、地址限制、拒绝跳转、版本冲突、手动和自动报告以及 Worker 切换配置。`make lint`、`make typecheck`、`make build`、`git diff --cached --check` 和暂存快照的原始协议校验通过。保留已有 Vite 大包提示。
 - `make browser-test` 常规与 `BUILDSIZE_LIVE_AI_TEST=1` OpenRouter 合成数据联调各通过 3 个浏览器场景。检查桌面和 375px 窄屏，修复与原证据样式重名造成的按钮换行。截图为 `.buildsize/ai-settings.png` 和 `.buildsize/ai-settings-mobile.png`。Impeccable 仅提示既有增量图零刻度。
-- NOT_VERIFIED 包括其他模型服务的真实兼容性。上线记录单独补充。
+- Linux 已部署 `3cc1297`，迁移至 `0009_ai_settings`。切换前备份数据库及 276 个 Blob，保留镜像标签 `rollback-668117a-20261223T135827Z`。切换后 PostgreSQL 和 Redis 容器 ID、部署配置和 Blob 清单摘要均未变。通过管理命令仅授权已有 admin，核对授权总数与目标账号数均为 1。Worker 读取第 0 版设置，沿用已启用的 OpenRouter 和自动分析。
+- Linux 新镜像的 OpenRouter 固定指令测试通过。HTTPS 就绪与设置页返回 200，静态资源与本地构建摘要一致，匿名设置请求返回 401，Celery ping 正常。生产账号登录后实际变更配置、其他模型服务的真实兼容性及备份恢复演练为 NOT_VERIFIED。保存与热更新在隔离环境验证。
 
 ## AI 分析扩展（Linux 已上线）
 
