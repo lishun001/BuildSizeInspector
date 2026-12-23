@@ -243,6 +243,7 @@ def test_real_browser_flows(pipeline: Harness, monkeypatch):
                 str(ROOT / "frontend"),
                 "exec",
                 "vite",
+                *(["preview"] if os.getenv("BUILDSIZE_BROWSER_DIST") == "1" else []),
                 "--port",
                 str(port),
                 "--strictPort",

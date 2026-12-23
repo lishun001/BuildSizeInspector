@@ -1,53 +1,38 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import {
-  Alert,
-  Button,
-  Empty,
-  Skeleton,
-  Space,
-  Tag,
-  theme,
-  Typography,
-} from "antd";
-import * as echarts from "echarts/core";
-import { BarChart, LineChart } from "echarts/charts";
-import {
-  GridComponent,
-  TooltipComponent,
-  AriaComponent,
-} from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
+import { Alert, Button, Empty, Skeleton, Space, Tag } from "antd";
 import { api, ApiError } from "./api";
-echarts.use([
-  BarChart,
-  LineChart,
-  GridComponent,
-  TooltipComponent,
-  AriaComponent,
-  CanvasRenderer,
-]);
+const ChartCanvas = lazy(() => import("./ChartCanvas"));
+
 export function useData<T>(path: string | null, refresh = 0) {
-  const [state, set] = useState<{ data?: T; error?: Error; loading: boolean }>({
-    loading: !!path,
-  });
+  const [state, set] = useState<{
+    path: string;
+    refresh: number;
+    data?: T;
+    error?: Error;
+  }>();
   useEffect(() => {
     if (!path) {
-      set({ loading: false });
+      set(undefined);
       return;
     }
     const controller = new AbortController();
-    set({ loading: true });
     api<T>(path, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) set({ data, loading: false });
+        if (!controller.signal.aborted) set({ path, refresh, data });
       })
       .catch((error) => {
-        if (!controller.signal.aborted) set({ error, loading: false });
+        if (!controller.signal.aborted) set({ path, refresh, error });
       });
     return () => controller.abort();
   }, [path, refresh]);
-  return state;
+  const current =
+    state?.path === path && state?.refresh === refresh ? state : undefined;
+  return {
+    data: current?.data,
+    error: current?.error,
+    loading: !!path && !current,
+  };
 }
 export function ErrorBox({
   error,
@@ -119,7 +104,7 @@ export function Metric({
     </div>
   );
 }
-export function Bytes({
+export const Bytes = memo(function Bytes({
   value,
   delta = false,
   preciseSmallValues = false,
@@ -143,7 +128,7 @@ export function Bytes({
       `${sign}${(value / 1048576).toFixed(2)} MiB`
     );
   return (
-    <Typography.Text
+    <span
       className={
         delta && value !== 0
           ? value > 0
@@ -151,11 +136,59 @@ export function Bytes({
             : "number number-decrease"
           : "number"
       }
-      copyable={{ text: String(value) }}
-      title={`${value} bytes`}
+      title={value + " bytes"}
     >
       {label}
-    </Typography.Text>
+      <CopyBytes key={value} value={value} />
+    </span>
+  );
+});
+
+// 数字密集的表格无需给每个单元格实例化浮层和定位观察器。
+function CopyBytes({ value }: { value: number }) {
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(""), 2000);
+    return () => clearTimeout(timer);
+  }, [message]);
+  const title = message || "复制 " + value + " bytes";
+  return (
+    <button
+      type="button"
+      className="copy-bytes"
+      aria-label={title}
+      title={title}
+      onClick={async (e) => {
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(String(value));
+          setMessage("已复制");
+        } catch {
+          setMessage("复制失败，请手动复制 " + value + " bytes");
+        }
+      }}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        aria-hidden="true"
+      >
+        <path
+          d={
+            message === "已复制"
+              ? "M2 8l4 4 8-9"
+              : message
+                ? "M3 3l10 10M3 13L13 3"
+                : "M6 5h8v9H6zM3 11H2V2h8v1"
+          }
+        />
+      </svg>
+    </button>
   );
 }
 export const stateText: Record<string, string> = {
@@ -242,77 +275,37 @@ export function Pager({
 export function Json({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
-export function Chart({
-  labels,
-  values,
-  kind = "bar",
-  label,
-}: {
+
+export type ChartProps = {
   labels: string[];
   values: (number | null)[];
   kind?: "bar" | "line";
   label: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { token } = theme.useToken();
-  const { colorPrimary, colorTextSecondary, colorBorderSecondary } = token;
-  useEffect(() => {
-    if (!ref.current) return;
-    const chart = echarts.init(ref.current);
-    chart.setOption({
-      animation: false,
-      aria: { enabled: true },
-      color: [colorPrimary],
-      textStyle: { color: colorTextSecondary },
-      grid: { left: 52, right: 17, top: 32, bottom: 43 },
-      tooltip: { trigger: "axis", renderMode: "richText" },
-      xAxis: {
-        type: "category",
-        data: labels,
-        axisLine: { lineStyle: { color: colorBorderSecondary } },
-        axisTick: { show: false },
-        axisLabel: { color: colorTextSecondary, hideOverlap: true },
-      },
-      yAxis: {
-        type: "value",
-        name: "MiB",
-        axisLabel: { color: colorTextSecondary },
-        splitLine: { lineStyle: { color: colorBorderSecondary } },
-      },
-      series: [
-        {
-          name: label,
-          type: kind,
-          data: values.map((v) => (v === null ? null : v / 1048576)),
-          connectNulls: false,
-          symbolSize: 7,
-          barMaxWidth: 42,
-          lineStyle: { width: 2 },
-        },
-      ],
-    });
-    const resize = new ResizeObserver(() => chart.resize());
-    resize.observe(ref.current);
-    return () => {
-      resize.disconnect();
-      chart.dispose();
-    };
-  }, [
-    labels,
-    values,
-    kind,
-    label,
-    colorPrimary,
-    colorTextSecondary,
-    colorBorderSecondary,
-  ]);
-  return (
-    <div className="trend-chart">
-      <div className="chart-canvas" role="img" aria-label={label} ref={ref} />
-      <details>
-        <summary>查看图表原始 bytes</summary>
-        <Json value={labels.map((label, i) => ({ label, bytes: values[i] }))} />
-      </details>
-    </div>
-  );
-}
+};
+export const Chart = memo(
+  function Chart(props: ChartProps) {
+    return (
+      <div className="trend-chart">
+        <Suspense fallback={<div className="chart-canvas" aria-busy="true" />}>
+          <ChartCanvas {...props} />
+        </Suspense>
+        <details>
+          <summary>查看图表原始 bytes</summary>
+          <Json
+            value={props.labels.map((label, i) => ({
+              label,
+              bytes: props.values[i],
+            }))}
+          />
+        </details>
+      </div>
+    );
+  },
+  (a, b) =>
+    a.label === b.label &&
+    a.kind === b.kind &&
+    a.labels.length === b.labels.length &&
+    a.values.length === b.values.length &&
+    a.labels.every((label, i) => label === b.labels[i]) &&
+    a.values.every((v, i) => v === b.values[i]),
+);

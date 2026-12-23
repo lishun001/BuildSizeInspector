@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   Link,
   Navigate,
@@ -359,6 +359,7 @@ function ProjectPage() {
       </div>
       <Card title="最近构建">
         <Table
+          rowHoverable={false}
           rowKey="build_id"
           pagination={false}
           scroll={{ x: 800 }}
@@ -554,6 +555,7 @@ function BuildPage() {
         />
       )}
       <Tabs
+        destroyOnHidden
         activeKey={tab}
         onChange={(v) => change({ tab: v, offset: "0", q: "" })}
         items={[
@@ -627,6 +629,7 @@ function BuildPage() {
                 </Card>
                 <Card title="原始产物（授权下载）">
                   <Table
+                    rowHoverable={false}
                     rowKey="role"
                     pagination={false}
                     dataSource={b.artifacts}
@@ -699,6 +702,7 @@ function BuildPage() {
                   <ErrorBox error={files.error} />
                 ) : (
                   <Table
+                    rowHoverable={false}
                     rowKey="entry_index"
                     pagination={false}
                     dataSource={files.data?.items}
@@ -750,6 +754,7 @@ function BuildPage() {
                   <ErrorBox error={assets.error} />
                 ) : (
                   <Table
+                    rowHoverable={false}
                     rowKey="group_key"
                     pagination={false}
                     dataSource={assets.data?.items}
@@ -925,6 +930,7 @@ function RegionPaths({
     <section aria-label={`${label}路径明细`}>
       <Table
         size="small"
+        rowHoverable={false}
         rowKey="path"
         pagination={false}
         dataSource={data.data?.items}
@@ -974,7 +980,7 @@ function RegionPaths({
   );
 }
 
-function GrowthSources({
+const GrowthSources = memo(function GrowthSources({
   comparisonId,
   categories,
 }: {
@@ -1003,6 +1009,7 @@ function GrowthSources({
         净增量。增减条共用刻度，左减右增。展开可查看完整路径，按变化绝对值从大到小排列。
       </p>
       <Table
+        rowHoverable={false}
         rowKey="key"
         pagination={false}
         scroll={{ x: 800 }}
@@ -1126,7 +1133,7 @@ function GrowthSources({
       />
     </Card>
   );
-}
+});
 
 const findingTypeLabels: Record<string, string> = {
   ABI_SET_CHANGED: "ABI 架构变化",
@@ -1178,6 +1185,7 @@ function BundleSizeTable({ rows }: { rows: BundleResourceChange[] }) {
   }));
   return (
     <Table<BundleResourceChange>
+      rowHoverable={false}
       rowKey="path"
       size="small"
       pagination={false}
@@ -1220,7 +1228,7 @@ function BundleSizeTable({ rows }: { rows: BundleResourceChange[] }) {
   );
 }
 
-function BundleResources({
+const BundleResources = memo(function BundleResources({
   data,
   search,
 }: {
@@ -1280,9 +1288,9 @@ function BundleResources({
       ) : null}
     </>
   );
-}
+});
 
-function BundleDetails({
+const BundleDetails = memo(function BundleDetails({
   comparisonId,
   bundle,
 }: {
@@ -1291,7 +1299,6 @@ function BundleDetails({
 }) {
   const [bundleSide, setBundleSide] =
     useState<AssetBundleResources["side"]>("compare");
-  const [bundleSearchInput, setBundleSearchInput] = useState("");
   const [bundleSearch, setBundleSearch] = useState("");
   const [bundleOffset, setBundleOffset] = useState(0);
   const resourcePath = {
@@ -1345,9 +1352,7 @@ function BundleDetails({
         placeholder="输入资源路径"
         allowClear
         maxLength={200}
-        value={bundleSearchInput}
         onChange={(event) => {
-          setBundleSearchInput(event.target.value);
           if (!event.target.value) {
             setBundleSearch("");
             setBundleOffset(0);
@@ -1376,9 +1381,13 @@ function BundleDetails({
       )}
     </section>
   );
-}
+});
 
-function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
+const AssetBundleChanges = memo(function AssetBundleChanges({
+  comparisonId,
+}: {
+  comparisonId: string;
+}) {
   const [offset, setOffset] = useState(0);
   const [selectedBundle, setSelectedBundle] =
     useState<AssetBundleChange | null>(null);
@@ -1398,6 +1407,7 @@ function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
       ) : page.data?.items.length ? (
         <>
           <Table<AssetBundleChange>
+            rowHoverable={false}
             rowKey="key"
             pagination={false}
             dataSource={page.data.items}
@@ -1512,7 +1522,7 @@ function AssetBundleChanges({ comparisonId }: { comparisonId: string }) {
       </Drawer>
     </Card>
   );
-}
+});
 
 function findingTitle(item: FindingItem) {
   return item.duplicate_names?.length
@@ -1812,6 +1822,7 @@ function ComparisonPage() {
         ))}
       </Card>
       <Tabs
+        destroyOnHidden
         activeKey={tab}
         onChange={(v) =>
           change({ tab: v, offset: "0", q: "", status: "", sort: "" })
@@ -1875,6 +1886,7 @@ function ComparisonPage() {
                     />
                   ) : (
                     <Table
+                      rowHoverable={false}
                       rowKey="group_key"
                       pagination={false}
                       dataSource={unity.data?.items}
@@ -1968,6 +1980,7 @@ function ComparisonPage() {
                   }
                 />
                 <Table
+                  rowHoverable={false}
                   rowKey="field"
                   pagination={false}
                   dataSource={result.config_changes}
@@ -2377,6 +2390,7 @@ function SettingsPage() {
             <ErrorBox error={audit.error} />
           ) : (
             <Table
+              rowHoverable={false}
               rowKey="id"
               pagination={false}
               dataSource={audit.data?.items}

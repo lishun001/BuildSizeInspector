@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Card, Input, Space } from "antd";
 import { Link } from "react-router-dom";
 import { api } from "./api";
@@ -159,6 +159,28 @@ const errors: Record<string, string> = {
 };
 function pending(task: Response | null) {
   return task?.state === "RUNNING" || task?.state === "QUEUED";
+}
+
+// 收起时只保留摘要，展开后再挂载复制按钮、明细和证据字段。
+function EvidenceGroup({
+  className,
+  summary,
+  children,
+}: {
+  className: string;
+  summary: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className={className}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>{summary}</summary>
+      {open && children}
+    </details>
+  );
 }
 
 function Evidence({
@@ -348,22 +370,24 @@ function Narrative({
             {labels[item.section]} <Status value={item.confidence} />
           </h3>
           <p>{item.text}</p>
-          <details className="ai-references">
-            <summary>查看依据（{item.evidence.length}）</summary>
+          <EvidenceGroup
+            className="ai-references"
+            summary={<>查看依据（{item.evidence.length}）</>}
+          >
             {item.evidence.map((id) => {
               const fact = facts.get(id);
               return (
                 fact && <Evidence key={id} fact={fact} onFinding={onFinding} />
               );
             })}
-          </details>
+          </EvidenceGroup>
         </section>
       ))}
     </>
   );
 }
 
-function Measurements({
+const Measurements = memo(function Measurements({
   facts,
   onFinding,
 }: {
@@ -473,17 +497,64 @@ function Measurements({
         const rows = facts.filter((f) => f.kind === kind);
         if (!rows.length) return null;
         return (
-          <details key={kind} className="ai-group">
-            <summary>
-              {labels[kind]} · {rows.length} 项
-            </summary>
+          <EvidenceGroup
+            key={kind}
+            className="ai-group"
+            summary={
+              <>
+                {labels[kind]} · {rows.length} 项
+              </>
+            }
+          >
             {rows.map((f) => (
               <Evidence key={f.id} fact={f} onFinding={onFinding} />
             ))}
-          </details>
+          </EvidenceGroup>
         );
       })}
     </>
+  );
+});
+
+function QuestionForm({
+  model,
+  disabled,
+  send,
+}: {
+  model: string | null;
+  disabled: boolean;
+  send: (question: string) => Promise<boolean>;
+}) {
+  const [question, setQuestion] = useState("");
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (question.trim() && !disabled && (await send(question.trim())))
+          setQuestion((value) => (value === question ? "" : value));
+      }}
+    >
+      <Input.TextArea
+        aria-label="构建问题"
+        autoSize={{ minRows: 2, maxRows: 6 }}
+        value={question}
+        maxLength={1000}
+        placeholder="例如，最近十次构建中哪些类别增长最多？"
+        onChange={(e) => setQuestion(e.target.value)}
+      />
+      <div className="ai-submit">
+        <span className="muted">
+          问题和必要证据将发给 {model}。仅你可见最近十轮问答。
+        </span>
+        <Button
+          type="primary"
+          htmlType="submit"
+          disabled={!question.trim() || disabled}
+        >
+          发送问题
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -491,7 +562,6 @@ export function AIAnalysis({ comparisonId, admin, onFinding }: Props) {
   const url = `/comparisons/${comparisonId}/ai`;
   const facts = useData<{ items: Fact[] }>(url + "/evidence");
   const [data, setData] = useState<Data>();
-  const [question, setQuestion] = useState("");
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -528,10 +598,11 @@ export function AIAnalysis({ comparisonId, admin, onFinding }: Props) {
         body: prompt ? { question: prompt } : {},
         headers: { "Idempotency-Key": crypto.randomUUID() },
       });
-      if (prompt) setQuestion("");
       reload();
+      return true;
     } catch (e) {
       setError(e as Error);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -619,34 +690,11 @@ export function AIAnalysis({ comparisonId, admin, onFinding }: Props) {
               </div>
             ))}
             {data.enabled && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (question.trim() && !busy && !asking)
-                    void send(question.trim());
-                }}
-              >
-                <Input.TextArea
-                  aria-label="构建问题"
-                  autoSize={{ minRows: 2, maxRows: 6 }}
-                  value={question}
-                  maxLength={1000}
-                  placeholder="例如，最近十次构建中哪些类别增长最多？"
-                  onChange={(e) => setQuestion(e.target.value)}
-                />
-                <div className="ai-submit">
-                  <span className="muted">
-                    问题和必要证据将发给 {data.model}。仅你可见最近十轮问答。
-                  </span>
-                  <Button
-                    type="primary"
-                    htmlType="submit"
-                    disabled={!question.trim() || busy || asking}
-                  >
-                    发送问题
-                  </Button>
-                </div>
-              </form>
+              <QuestionForm
+                model={data.model}
+                disabled={busy || !!asking}
+                send={send}
+              />
             )}
           </Card>
         )}

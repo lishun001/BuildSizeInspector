@@ -2,6 +2,14 @@
 
 更新日期：2026-12-23，Asia/Shanghai。
 
+## 全站交互性能
+
+- 表格使用 CSS 行高亮，原始字节复制改为轻量按钮，保留精确值和键盘操作。离开构建和比较标签会卸载旧内容。Bundle 搜索及 AI 输入不再逐字刷新整张表格或趋势图。收起的证据组只挂载摘要。图表按需载入，尺寸未变时跳过重绘。
+- `make build` 首个 JS 文件从 1,679.36 kB 降到 1,159.36 kB，图表模块单独加载 521.73 kB。仍有 Vite 大包提示。带指纹的前端资源使用长期缓存，HTML 入口每次重新校验。Impeccable 只提示原有增量图的零刻度线。
+- `BUILDSIZE_BROWSER_DIST=1 make test-postgres-container` 通过 227 项。`BUILDSIZE_BROWSER_DIST=1 make browser-test` 与使用 OpenRouter 合成测试数据的联调各通过 4 个 Playwright 场景。新增复制整数、切换表格、按需展开证据和输入时保留图表的检查。生产构建模式需先运行 `make build`。
+- 对同一测试 API 的 25 行 APK 文件列表，在 1280 × 720 的 Chrome 中运行新旧静态包各三次。页面节点 574 → 464，滚动帧间隔 P95 均为 17 ms。记录在本地 `.buildsize/perf-802ebf0/paired-browser.xml`。另可在 frontend 目录执行 `pnpm exec node tests/performance.mjs`，用合成分页数据、禁用 GPU 的浏览器重复三轮并输出中位数。通过 DIST 指定另一份生产静态包。该压力测试不代表用户设备的真实响应时间。
+- NOT_VERIFIED 包括用户设备的实际帧率和生产账号登录后操作。线上仅更新 Web，无数据库迁移。
+
 ## Git 仓库配置、比较与 AI 关联
 
 - 系统设置按项目管理采集开关、仓库标识、Unity 根目录和提交链接。比较页展示已匹配的 Git 范围，提交与文件独立分页。补充证据不改变封存产物或历史 AI 结果。见 [ADR-014](adr/ADR-014-git-settings.md)。

@@ -456,6 +456,11 @@ pre {
 .ant-table-cell {
   overflow-wrap: anywhere;
 }
+@media (hover: hover) {
+  .ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell {
+    background: #f2f8f8;
+  }
+}
 .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
   font-weight: 650;
 }
@@ -520,11 +525,29 @@ pre {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ant-typography.number-increase {
+.number-increase {
   color: var(--increase);
 }
-.ant-typography.number-decrease {
+.number-decrease {
   color: var(--decrease);
+}
+.copy-bytes {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.copy-bytes:hover {
+  color: var(--accent-hover);
+  background: var(--accent-soft);
 }
 .project-workspace {
   display: grid;

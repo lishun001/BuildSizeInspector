@@ -225,6 +225,25 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(mainAsset).toContainText("1.00 MiB");
   await expect(mainAsset).toContainText("1.50 MiB");
   await expect(mainAsset).toContainText("+0.50 MiB");
+  // 验证复制的是原始整数，不写开发者的系统剪贴板。
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text;
+        },
+      },
+    });
+  });
+  await mainAsset
+    .getByRole("button", { name: "复制 524288 bytes", exact: true })
+    .click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", "524288");
+  await page.evaluate(() => {
+    Reflect.deleteProperty(navigator, "clipboard");
+    delete document.body.dataset.copied;
+  });
   await expect(
     drawer.getByRole("row").filter({ hasText: "OldMenu" }),
   ).toContainText("-0.06 MiB");
@@ -273,6 +292,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   ).toBeVisible();
   await page.getByRole("button", { name: "关闭" }).click();
   await page.getByRole("tab", { name: "配置差异", exact: true }).click();
+  await expect(page.locator(".bundle-resource-trigger")).toHaveCount(0);
   await expect(
     page.getByText("核对两次构建的打包设置", { exact: true }),
   ).toBeVisible();
@@ -312,6 +332,15 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "移出复核" })).toBeVisible();
   await expect(page.getByRole("img", { name: "同组 APK 实测" })).toBeVisible();
+  const group = page
+    .locator(".ai-group")
+    .filter({ hasText: "Git 关联" })
+    .first();
+  await expect(group.locator(".ai-evidence")).toHaveCount(0);
+  await group.locator(":scope > summary").click();
+  await expect(group.locator(".ai-evidence").first()).toBeVisible();
+  await group.locator(":scope > summary").click();
+  await expect(group.locator(".ai-evidence")).toHaveCount(0);
   if (process.env.BUILDSIZE_LIVE_AI_TEST === "1") {
     test.setTimeout(110000);
     const summary = page.getByRole("heading", { name: /本次变化/ });
@@ -323,7 +352,12 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
       .first()
       .click();
     await expect(page.locator(".ai-insight pre").first()).toBeVisible();
+    const canvas = await page
+      .locator(".ai-facts canvas")
+      .first()
+      .elementHandle();
     await page.getByLabel("构建问题").fill("本次移除了哪些 APK 条目？");
+    expect(await canvas!.evaluate((node) => node.isConnected)).toBe(true);
     await page.getByRole("button", { name: "发送问题" }).click();
     await expect(page.getByRole("heading", { name: /回答/ })).toBeVisible({
       timeout: 45000,
