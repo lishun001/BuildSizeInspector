@@ -5,9 +5,9 @@ import {
   Route,
   Routes,
   useLocation,
+  useMatch,
   useNavigate,
   useParams,
-  useSearchParams,
 } from "react-router-dom";
 import {
   Alert,
@@ -28,6 +28,8 @@ import {
 import { api, setCsrf } from "./api";
 import { Brand, Workspace, PageHeader, DataTable } from "./Layout";
 import { ProjectStorage } from "./ProjectStorage";
+import { ProjectPage } from "./Overview";
+import { ComparisonSummary, ComparisonHeading } from "./ComparisonSummary";
 import { GrowthSources } from "./GrowthSources";
 import { AIAnalysis } from "./AIAnalysis";
 import { AISettings } from "./AISettings";
@@ -35,7 +37,6 @@ import { GitSettings, GitChanges } from "./Git";
 import {
   Blank,
   Bytes,
-  Chart,
   ErrorBox,
   Json,
   Loading,
@@ -43,6 +44,7 @@ import {
   Pager,
   Status,
   useData,
+  useFilters,
 } from "./components";
 import type {
   AssetBundleChange,
@@ -54,7 +56,6 @@ import type {
   Entry,
   EvidenceDetail,
   FindingItem,
-  History,
   Page,
   Project,
   Rules,
@@ -131,9 +132,11 @@ function Login({ done }: { done: (user: Session) => void }) {
   );
 }
 function Projects() {
+  const choosing =
+    new URLSearchParams(useLocation().search).get("select") === "compare";
   const data = useData<Page<Project>>("/projects");
   if (data.loading) return <Loading />;
-  if (data.error) return <ErrorBox error={data.error} />;
+  if (data.error) return <ErrorBox error={data.error} retry={data.retry} />;
   return (
     <section className="project-picker">
       <PageHeader title="选择项目" />
@@ -143,13 +146,17 @@ function Projects() {
         <ul className="project-list">
           {data.data.items.map((p) => (
             <li key={p.key}>
-              <Link className="project-link" to={`/projects/${p.key}`}>
+              <Link
+                className="project-link"
+                to={`/projects/${p.key}${choosing ? "#compare" : ""}`}
+              >
                 <div>
                   <h2>{p.name}</h2>
                   <p className="muted">{p.key}</p>
                 </div>
                 <span className="project-open">
-                  打开构建工作台 <span aria-hidden="true">→</span>
+                  {choosing ? "选择构建进行对比" : "打开构建工作台"}{" "}
+                  <span aria-hidden="true">→</span>
                 </span>
               </Link>
             </li>
@@ -159,246 +166,8 @@ function Projects() {
     </section>
   );
 }
-function useFilters() {
-  const [params, set] = useSearchParams();
-  const offset = Number(params.get("offset") || 0);
-  const change = (values: Record<string, string>) => {
-    const next = new URLSearchParams(params);
-    Object.entries(values).forEach(([k, v]) =>
-      v ? next.set(k, v) : next.delete(k),
-    );
-    set(next);
-  };
-  return {
-    params,
-    change,
-    offset: Number.isInteger(offset) && offset >= 0 ? offset : 0,
-  };
-}
-function ProjectPage() {
-  const { key } = useParams();
-  const navigate = useNavigate();
-  const { params, change, offset } = useFilters();
-  const [error, setError] = useState<Error>();
-  const [busy, setBusy] = useState(false);
-  const project = useData<Project>(
-    `/projects/${encodeURIComponent(key || "")}`,
-  );
-  const history = useData<Page<History>>(
-    `/projects/${encodeURIComponent(key || "")}/builds?limit=25&offset=${offset}`,
-  );
-  const trend = useData<{
-    state: string;
-    items: { build_number: string; apk_file_bytes: number | null }[];
-  }>(
-    `/projects/${encodeURIComponent(key || "")}/trend${params.get("group") ? "?reference_build_id=" + encodeURIComponent(params.get("group")!) : ""}`,
-  );
-  if (project.loading || history.loading) return <Loading />;
-  if (project.error || history.error)
-    return <ErrorBox error={(project.error || history.error)!} />;
-  const rows = history.data?.items || [];
-  const latest = rows[0];
-  return (
-    <>
-      <PageHeader
-        title={project.data?.name}
-        actions={
-          <Link to={`/projects/${key}/settings`}>
-            <Button>磁盘空间、规则与审计</Button>
-          </Link>
-        }
-      >
-        <p>
-          <Status value={project.data?.environment || "unknown"} /> APK
-          包体变化工作台
-        </p>
-      </PageHeader>
-      <dl className="stats">
-        <Metric
-          label="当前页最近构建 · APK 实测"
-          description={
-            latest ? (
-              <>
-                <span>构建 #{latest.build_number}</span>
-                <Status value={latest.analysis_state} />
-              </>
-            ) : (
-              "没有构建"
-            )
-          }
-        >
-          <Bytes value={latest?.apk_file_bytes} />
-        </Metric>
-        <Metric
-          label="相对冻结基线 · APK 净增量"
-          description="无基线显示未知，已分析空差异为 0"
-          emphasized
-        >
-          <Bytes value={latest?.delta_apk_bytes} delta />
-        </Metric>
-        <Metric label="原因与告警" description="findings 可能重叠，不参与求和">
-          {latest?.finding_count == null ? "—" : `${latest.finding_count} 项`}
-        </Metric>
-      </dl>
-      <div className="project-workspace">
-        <Card
-          className="trend-panel"
-          title="同配置组趋势"
-          extra={
-            <Select
-              aria-label="趋势配置组"
-              placeholder="最近可比构建"
-              className="trend-select"
-              value={params.get("group") || undefined}
-              onChange={(v) => change({ group: v || "" })}
-              allowClear
-              options={rows
-                .filter((r) => r.compatibility_key)
-                .map((r) => ({
-                  value: r.build_id,
-                  label: `构建 #${r.build_number} · ${r.variant}`,
-                }))}
-            />
-          }
-        >
-          {trend.loading ? (
-            <Loading />
-          ) : trend.error ? (
-            <ErrorBox error={trend.error} />
-          ) : trend.data?.items.length ? (
-            <Chart
-              label="同兼容组 APK 实测大小"
-              kind="line"
-              labels={trend.data.items.map((r) => `#${r.build_number}`)}
-              values={trend.data.items.map((r) => r.apk_file_bytes)}
-            />
-          ) : (
-            <Blank text="尚无硬兼容字段完整的成功分析，无法绘制同组趋势。" />
-          )}
-          <p className="muted">
-            不同 ABI、Development、backend 与分支不连线；未分析点保留空值。
-          </p>
-        </Card>
-        <Card title="版本比较">
-          <div className="compare-form">
-            <label htmlFor="compare-base">基线构建</label>
-            <Select
-              id="compare-base"
-              aria-label="基线构建"
-              placeholder="选择基线"
-              value={params.get("base") || undefined}
-              onChange={(v) => change({ base: v })}
-              options={rows
-                .filter((r) => r.analysis_revision)
-                .map((r) => ({
-                  value: r.build_id,
-                  label: `#${r.build_number} · ${r.variant}`,
-                }))}
-            />
-            <label htmlFor="compare-target">目标构建</label>
-            <Select
-              id="compare-target"
-              aria-label="目标构建"
-              placeholder="选择目标"
-              value={params.get("target") || undefined}
-              onChange={(v) => change({ target: v })}
-              options={rows
-                .filter((r) => r.analysis_revision)
-                .map((r) => ({
-                  value: r.build_id,
-                  label: `#${r.build_number} · ${r.variant}`,
-                }))}
-            />
-            <Button
-              type="primary"
-              loading={busy}
-              disabled={
-                !params.get("base") ||
-                !params.get("target") ||
-                params.get("base") === params.get("target")
-              }
-              onClick={async () => {
-                setBusy(true);
-                setError(undefined);
-                try {
-                  const c = await api<{ comparison_id: string }>(
-                    "/comparisons",
-                    {
-                      method: "POST",
-                      body: {
-                        base_build_id: params.get("base"),
-                        target_build_id: params.get("target"),
-                      },
-                      headers: { "Idempotency-Key": crypto.randomUUID() },
-                    },
-                  );
-                  navigate(`/comparisons/${c.comparison_id}`);
-                } catch (e) {
-                  setError(e as Error);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              创建比较
-            </Button>
-          </div>
-          {error && <ErrorBox error={error} />}
-        </Card>
-      </div>
-      <Card title="最近构建">
-        <DataTable
-          rowKey="build_id"
-          dataSource={rows}
-          columns={[
-            {
-              title: "构建",
-              dataIndex: "build_number",
-              render: (n: string, r: History) => (
-                <Link to={`/builds/${r.build_id}`}>#{n}</Link>
-              ),
-            },
-            { title: "变体", dataIndex: "variant" },
-            {
-              title: "构建完成时间",
-              dataIndex: "build_completed_at",
-              render: (v: string | null) =>
-                v ? new Date(v).toLocaleString("zh-CN") : "未记录",
-            },
-            {
-              title: "分析状态",
-              dataIndex: "analysis_state",
-              render: (v: string) => <Status value={v} />,
-            },
-            {
-              title: "APK 实测",
-              dataIndex: "apk_file_bytes",
-              render: (v: number | null) => <Bytes value={v} />,
-            },
-            {
-              title: "自动比较",
-              render: (_: unknown, r: History) =>
-                r.comparison_id ? (
-                  <Link to={`/comparisons/${r.comparison_id}`}>查看差异 →</Link>
-                ) : (
-                  "尚未生成"
-                ),
-            },
-          ]}
-        />
-        {!rows.length && (
-          <p>等待 Jenkins CLI 上传第一份构建；不会从蒲公英自动抓取 APK。</p>
-        )}
-        <Pager
-          offset={offset}
-          next={history.data?.next_offset}
-          onChange={(n) => change({ offset: String(n) })}
-        />
-      </Card>
-    </>
-  );
-}
-function BuildPage() {
+type TrackProject = { onProject: (key: string) => void };
+function BuildPage({ onProject }: TrackProject) {
   const { id } = useParams();
   const { params, change, offset } = useFilters();
   const [refresh, setRefresh] = useState(0);
@@ -408,6 +177,10 @@ function BuildPage() {
       ? `/projects/${build.data.metadata.project_key}`
       : null,
   );
+  const key = build.data?.metadata?.project_key;
+  useEffect(() => {
+    if (key) onProject(key);
+  }, [key, onProject]);
   const [actionError, setActionError] = useState<Error>();
   const tab = params.get("tab") || "overview";
   const q = params.get("q") || "";
@@ -687,7 +460,7 @@ function BuildPage() {
                 {files.loading ? (
                   <Loading />
                 ) : files.error ? (
-                  <ErrorBox error={files.error} />
+                  <ErrorBox error={files.error} retry={files.retry} />
                 ) : (
                   <DataTable
                     rowKey="entry_index"
@@ -737,7 +510,7 @@ function BuildPage() {
                 {assets.loading ? (
                   <Loading />
                 ) : assets.error ? (
-                  <ErrorBox error={assets.error} />
+                  <ErrorBox error={assets.error} retry={assets.retry} />
                 ) : (
                   <DataTable
                     rowKey="group_key"
@@ -808,34 +581,6 @@ function BuildPage() {
           },
         ]}
       />
-    </>
-  );
-}
-function ComparisonBuildLink({
-  id,
-  build,
-}: {
-  id: string;
-  build: Build | undefined;
-}) {
-  const metadata = build?.build_id === id ? build.metadata : null;
-  return (
-    <>
-      <Link to={`/builds/${id}`}>
-        {metadata
-          ? `构建 #${metadata.ci.build_number}`
-          : `构建 ${id.slice(0, 8)}`}
-      </Link>
-      {metadata && (
-        <span className="muted">
-          {" · "}版本 {metadata.version_name}（{metadata.version_code}）{" · "}
-          {metadata.branch || "分支未知"}
-          {" · "}
-          {metadata.ci.instance_id}/{metadata.ci.job_full_name}
-          {" · "}
-          {metadata.variant}
-        </span>
-      )}
     </>
   );
 }
@@ -1068,7 +813,7 @@ const BundleDetails = memo(function BundleDetails({
         }}
       />
       {resources.error ? (
-        <ErrorBox error={resources.error} />
+        <ErrorBox error={resources.error} retry={resources.retry} />
       ) : resources.loading || resources.data?.side !== bundleSide ? (
         <Loading />
       ) : (
@@ -1107,7 +852,7 @@ const AssetBundleChanges = memo(function AssetBundleChanges({
       {page.loading ? (
         <Loading />
       ) : page.error ? (
-        <ErrorBox error={page.error} />
+        <ErrorBox error={page.error} retry={page.retry} />
       ) : page.data?.items.length ? (
         <>
           <DataTable<AssetBundleChange>
@@ -1343,7 +1088,7 @@ function DuplicateSources({ data }: { data: DuplicateEvidence }) {
   );
 }
 
-function ComparisonPage() {
+function ComparisonPage({ onProject }: TrackProject) {
   const { id } = useParams();
   const { params, change, offset } = useFilters();
   const [tick, setTick] = useState(0);
@@ -1371,6 +1116,10 @@ function ComparisonPage() {
       ? `/projects/${target.data.metadata.project_key}`
       : null,
   );
+  const key = target.data?.metadata?.project_key;
+  useEffect(() => {
+    if (key) onProject(key);
+  }, [key, onProject]);
   const query = `limit=25&offset=${offset}&q=${encodeURIComponent(q)}&sort=${params.get("sort") || "delta"}`;
   const unity = useData<Page<UnityChange>>(
     tab === "unity"
@@ -1400,39 +1149,15 @@ function ComparisonPage() {
     return () => clearTimeout(timer);
   }, [data.data]);
   if (data.loading && !data.data) return <Loading />;
-  if (data.error) return <ErrorBox error={data.error} />;
+  if (data.error) return <ErrorBox error={data.error} retry={data.retry} />;
   const c = data.data;
   if (!c) return <Loading />;
   const header = (
-    <PageHeader
-      inlineActions
-      title="看清这次变化"
-      actions={
-        <Space>
-          <Status value={c.status} />
-          <Button onClick={() => setTick((v) => v + 1)}>刷新</Button>
-        </Space>
-      }
-    >
-      <div className="comparison-builds">
-        <p>
-          <strong>基线构建</strong>
-          <span>
-            {c.base_build_id ? (
-              <ComparisonBuildLink id={c.base_build_id} build={baseline.data} />
-            ) : (
-              "无基线"
-            )}
-          </span>
-        </p>
-        <p>
-          <strong>目标构建</strong>
-          <span>
-            <ComparisonBuildLink id={c.target_build_id} build={target.data} />
-          </span>
-        </p>
-      </div>
-    </PageHeader>
+    <ComparisonHeading
+      comparison={c}
+      project={project.data}
+      refresh={() => setTick((v) => v + 1)}
+    />
   );
   if (!c.result)
     return (
@@ -1461,68 +1186,20 @@ function ComparisonPage() {
           title="跨兼容组比较：差异可查看，自动增长门禁跳过。"
         />
       )}
-      <dl className="stats">
-        <Metric label="基线 APK 实测">
-          <Bytes value={result.old_apk_bytes} />
-        </Metric>
-        <Metric label="目标 APK 实测">
-          <Bytes value={result.new_apk_bytes} />
-        </Metric>
-        <Metric
-          label="APK 净增量"
-          emphasized
-          description={
-            <>
-              <span>
-                {result.growth_percent == null
-                  ? "增幅未知"
-                  : `${result.growth_percent.toFixed(2)}%`}
-              </span>
-              <Status value={result.quality_gate} />
-            </>
-          }
-        >
-          <Bytes value={result.delta_apk_bytes} delta />
-        </Metric>
-      </dl>
-      <Card className="comparison-context">
-        <Descriptions
-          size="small"
-          column={{ xs: 1, sm: 2, lg: 3 }}
-          items={[
-            {
-              key: "reason",
-              label: "基线选择理由",
-              children: c.selection_reason,
-            },
-            {
-              key: "git",
-              label: "Git 证据",
-              children: (
-                <>
-                  <Status value={result.git_evidence_status} />
-                  <Link to="?tab=git">查看变更</Link>
-                </>
-              ),
-            },
-            {
-              key: "finding",
-              label: "原因/告警",
-              children:
-                result.finding_count == null
-                  ? "旧修订未执行规则"
-                  : `${result.finding_count} 项（不可相加）`,
-            },
-          ]}
-        />
-        {result.warnings?.map((w, i) => (
-          <p className="muted" key={i}>
-            {w}
-          </p>
-        ))}
-      </Card>
+      {baseline.error && (
+        <ErrorBox error={baseline.error} retry={baseline.retry} />
+      )}
+      {target.error && <ErrorBox error={target.error} retry={target.retry} />}
+      {project.error && (
+        <ErrorBox error={project.error} retry={project.retry} />
+      )}
+      <ComparisonSummary
+        comparison={c}
+        base={baseline.data}
+        target={target.data}
+      />
       <Tabs
-        className="page-tabs"
+        className="page-tabs comparison-tabs"
         destroyOnHidden
         activeKey={tab}
         onChange={(v) =>
@@ -1532,14 +1209,23 @@ function ComparisonPage() {
           {
             key: "growth",
             label: "增长来源",
-            children: result.categories?.length ? (
+            children: tab === "growth" && (
               <GrowthSources
                 key={c.comparison_id}
                 comparisonId={c.comparison_id}
-                categories={result.categories}
+                categories={result.categories ?? []}
+                total={result.new_apk_bytes}
+                baseline={!!c.base_build_id}
+                overhead={
+                  c.target_analysis_revision &&
+                  target.data?.analysis_revision ===
+                    c.target_analysis_revision &&
+                  target.data.result?.apk.apk_file_bytes ===
+                    result.new_apk_bytes
+                    ? target.data.result.apk.apk_overhead_bytes
+                    : undefined
+                }
               />
-            ) : (
-              <Blank text="无可比较的物理增量；无基线不能视为零增长。" />
             ),
           },
           {
@@ -1576,7 +1262,7 @@ function ComparisonPage() {
                   {unity.loading ? (
                     <Loading />
                   ) : unity.error ? (
-                    <ErrorBox error={unity.error} />
+                    <ErrorBox error={unity.error} retry={unity.retry} />
                   ) : unity.data && !unity.data.items.length ? (
                     <Blank
                       text={
@@ -1780,7 +1466,7 @@ function ComparisonPage() {
                 {findings.loading ? (
                   <Loading />
                 ) : findings.error ? (
-                  <ErrorBox error={findings.error} />
+                  <ErrorBox error={findings.error} retry={findings.retry} />
                 ) : (
                   findings.data?.items.map((item) => (
                     <article key={item.id} className="finding">
@@ -1847,7 +1533,7 @@ function ComparisonPage() {
         {detail.loading ? (
           <Loading />
         ) : detail.error ? (
-          <ErrorBox error={detail.error} />
+          <ErrorBox error={detail.error} retry={detail.retry} />
         ) : (
           detail.data && (
             <>
@@ -2081,7 +1767,7 @@ function SettingsPage() {
       {project.data?.role === "admin" && (
         <Card title="最近审计">
           {audit.error ? (
-            <ErrorBox error={audit.error} />
+            <ErrorBox error={audit.error} retry={audit.retry} />
           ) : (
             <DataTable
               rowKey="id"
@@ -2106,7 +1792,11 @@ function SettingsPage() {
 export default function App() {
   const [user, setUser] = useState<Session | null>();
   const locationPath = useLocation().pathname;
-  const inSettings = locationPath.startsWith("/settings/");
+  const routeKey = useMatch("/projects/:key/*")?.params.key;
+  const [lastProject, rememberProject] = useState<string>();
+  useEffect(() => {
+    if (routeKey) rememberProject(routeKey);
+  }, [routeKey]);
   const gitProjects = useData<{ items: Pick<Project, "name" | "key">[] }>(
     user ? "/settings/git/projects" : null,
   );
@@ -2144,7 +1834,8 @@ export default function App() {
       <Login
         done={(account) => {
           setUser(account);
-          if (!inSettings) navigate("/projects");
+          if (locationPath === "/login" || locationPath === "/")
+            navigate("/projects");
         }}
       />
     );
@@ -2158,11 +1849,14 @@ export default function App() {
             ? "/settings/git"
             : undefined
       }
-      inSettings={inSettings}
+      projectKey={
+        locationPath === "/projects" ? undefined : routeKey || lastProject
+      }
       onLogout={async () => {
         try {
           await api("/auth/logout", { method: "POST" });
           setCsrf("");
+          rememberProject(undefined);
           setUser(null);
           navigate("/login");
         } catch (e) {
@@ -2203,10 +1897,16 @@ export default function App() {
             </section>
           }
         />
-        <Route path="/projects/:key" element={<ProjectPage />} />
+        <Route path="/projects/:key" element={<ProjectPage key={routeKey} />} />
         <Route path="/projects/:key/settings" element={<SettingsPage />} />
-        <Route path="/builds/:id" element={<BuildPage />} />
-        <Route path="/comparisons/:id" element={<ComparisonPage />} />
+        <Route
+          path="/builds/:id"
+          element={<BuildPage onProject={rememberProject} />}
+        />
+        <Route
+          path="/comparisons/:id"
+          element={<ComparisonPage onProject={rememberProject} />}
+        />
         <Route path="*" element={<Navigate to="/projects" replace />} />
       </Routes>
     </Workspace>

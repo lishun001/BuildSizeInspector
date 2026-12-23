@@ -73,6 +73,7 @@ export type Comparison = {
   status: string;
   comparable: boolean;
   base_build_id: string | null;
+  target_analysis_revision: string | null;
   target_build_id: string;
   selection_reason: string;
   error_code: string | null;

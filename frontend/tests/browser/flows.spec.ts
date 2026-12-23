@@ -93,10 +93,10 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   ).toBeVisible();
   await page.getByRole("button", { name: "查看版本差异", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "看清这次变化" }),
+    page.getByRole("heading", { name: "版本对比", exact: true }),
   ).toBeVisible();
   const baselineHeader = page
-    .locator(".page-head p")
+    .locator(".compare-kicker")
     .filter({ hasText: "基线构建" });
   await expect(
     baselineHeader.getByRole("link", {
@@ -105,7 +105,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
     }),
   ).toBeVisible();
   const targetHeader = page
-    .locator(".page-head p")
+    .locator(".compare-kicker")
     .filter({ hasText: "目标构建" });
   await expect(
     targetHeader.getByRole("link", {
@@ -113,8 +113,11 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
       exact: true,
     }),
   ).toHaveAttribute("href", `/builds/${id}`);
-  await expect(targetHeader).toContainText(built.metadata.version_name);
-  await expect(targetHeader).toContainText(built.metadata.branch);
+  const details = page.locator(".build-details");
+  await details.locator("summary").click();
+  await expect(details).toContainText(built.metadata.version_name);
+  await expect(details).toContainText(built.metadata.branch);
+  await details.locator("summary").click();
   await expect(
     page.getByRole("tab", { name: "文件差异", exact: true }),
   ).toHaveCount(0);
@@ -132,7 +135,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   const layout = await page.evaluate(() => {
     const box = (selector: string) =>
       document.querySelector(selector)!.getBoundingClientRect();
-    const stats = box(".stats");
+    const stats = box(".compare-summary");
     return {
       width: stats.width,
       centered:
@@ -142,20 +145,21 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
             (box(".app-topbar").width / 2 + box(".app-topbar").left),
         ) < 1,
       aligned: [
-        ".page-head",
+        ".compare-head",
         ".comparison-context",
         ".ant-tabs-nav",
-        ".growth-panel",
+        ".growth-grid",
       ].every(
         (s) =>
           Math.abs(box(s).left - stats.left) < 1 &&
           Math.abs(box(s).width - stats.width) < 1,
       ),
-      columns: document.querySelectorAll(".stats .metric").length,
+      columns: document.querySelectorAll(".compare-metrics .build-value")
+        .length,
     };
   });
   expect(layout).toEqual({
-    width: 1396,
+    width: 1760,
     centered: true,
     aligned: true,
     columns: 3,
@@ -353,7 +357,8 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   });
   await page.setViewportSize({ width: 375, height: 1400 });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page.getByRole("navigation")).toHaveCount(1);
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "打开导航" })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "查看 AI 分析和资源关联" }),
   ).toBeInViewport();
@@ -536,6 +541,12 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(
     page.getByRole("heading", { name: "测试项目", exact: true }),
   ).toBeVisible();
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "版本对比" })
+    .click();
+  await expect(page).toHaveURL(/#compare$/);
+  await expect(page.getByRole("button", { name: "开始对比" })).toBeDisabled();
   await page.getByRole("combobox", { name: "基线构建", exact: true }).click();
   await page
     .getByText("#browser-base · android-release-arm64", { exact: true })
@@ -548,7 +559,8 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await targetSelect.click();
   await targetSelect.press("Enter");
   await expect(page).toHaveURL(new RegExp("target=" + id));
-  await page.getByRole("button", { name: "创建比较", exact: true }).click();
+  await page.getByRole("button", { name: "开始对比", exact: true }).click();
+  await details.locator("summary").click();
   await expect(page.getByText("基线选择理由", { exact: true })).toBeVisible({
     timeout: 15000,
   });
@@ -568,6 +580,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await expect(
     page.getByRole("heading", { name: "测试项目", exact: true }),
   ).toBeVisible();
+  await expect(page.locator(".trend-panel canvas")).toBeVisible();
   await page.screenshot({
     path: process.env.BUILDSIZE_BROWSER_SCREENSHOT,
     fullPage: true,
@@ -601,34 +614,34 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
   await page.goto(`/comparisons/${built.result.comparison_id}?tab=growth`);
   const visibleTabs = page.locator(".page-tabs > .ant-tabs-nav [role=tab]");
   await expect(visibleTabs).toHaveCount(6);
+  for (const name of ["原因与证据", "增长来源"]) {
+    // 聚焦后组件会在辅助名称前加上标签序号。
+    const item = visibleTabs.filter({ hasText: name });
+    await item.focus();
+    await page.keyboard.press("Enter");
+    await expect(item).toHaveAttribute("aria-selected", "true");
+    await expect(item).toBeInViewport();
+  }
+  const area = page.locator(".growth-panel .record-content").first();
   await expect
-    .poll(() =>
-      visibleTabs.evaluateAll((tabs) =>
-        tabs.every((t) => {
-          const box = t.getBoundingClientRect();
-          return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
-        }),
-      ),
-    )
+    .poll(() => area.evaluate((e) => e.scrollWidth > e.clientWidth))
     .toBe(true);
-  await page.getByRole("tab", { name: "原因与证据" }).click();
-  await expect(page).toHaveURL(/tab=findings/);
-  await page.getByRole("tab", { name: "增长来源" }).click();
+  // 窄屏时图表排在明细上方，先滚到表格，再在表内左右核对。
+  await page
+    .locator(".growth-panel")
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await area.evaluate((e) => (e.scrollLeft = e.scrollWidth));
+  await expect(
+    apkRegion("原生库").getByRole("button", { name: "查看路径" }),
+  ).toBeInViewport();
   await apkRegion("原生库").getByRole("button", { name: "查看路径" }).click();
   await expect(
     page.getByText("lib/arm64-v8a/native.so", { exact: true }),
   ).toBeVisible();
-  await expect
-    .poll(() =>
-      page
-        .locator(".growth-panel")
-        .evaluate((el) =>
-          Array.from(
-            el.querySelectorAll(".ant-table-content, .ant-table"),
-          ).every((t) => t.scrollWidth <= t.clientWidth + 1),
-        ),
-    )
-    .toBe(true);
+  await area.evaluate((e) => (e.scrollLeft = 0));
+  await expect(
+    page.getByText("lib/arm64-v8a/native.so", { exact: true }),
+  ).toBeInViewport();
   await page
     .locator(".growth-panel")
     .evaluate((el) => el.scrollIntoView({ block: "start" }));
@@ -699,11 +712,11 @@ test("viewer 只读、跨项目隐藏及无基线/错误空态", async ({ page }
     }),
   ).toBeVisible();
   await expect(
-    page.locator(".page-head p").filter({ hasText: "基线构建" }),
+    page.locator(".compare-kicker").filter({ hasText: "基线构建" }),
   ).toContainText("无基线");
   await expect(
     page
-      .locator(".page-head p")
+      .locator(".compare-kicker")
       .filter({ hasText: "目标构建" })
       .getByRole("link", { name: "构建 #browser-base", exact: true }),
   ).toBeVisible();
@@ -759,7 +772,10 @@ test("系统配置受独立授权保护，密钥不回填，修改可跨刷新�
     fullPage: true,
   });
   await page.setViewportSize({ width: 375, height: 1100 });
+  await page.getByRole("button", { name: "打开导航" }).click();
   await expect(page.getByRole("link", { name: "系统设置" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({
     path: "../.buildsize/ai-settings-mobile.png",
     fullPage: true,
@@ -793,7 +809,8 @@ test("Git 设置按项目保存，限制采集范围", async ({ page }) => {
   });
   await page.setViewportSize({ width: 375, height: 1400 });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page.getByRole("navigation")).toHaveCount(1);
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "打开导航" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "保存 Git 配置" }),
   ).toBeInViewport();
@@ -838,4 +855,7 @@ test("Git 设置按项目保存，限制采集范围", async ({ page }) => {
     path: "../.buildsize/git-linked-panel.png",
     animations: "disabled",
   });
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await expect(page.getByRole("heading", { name: "登录工作台" })).toBeVisible();
+  expect((await page.request.get("/api/v1/auth/me")).status()).toBe(401);
 });

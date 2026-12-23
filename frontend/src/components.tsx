@@ -1,13 +1,17 @@
+import { useSearchParams } from "react-router-dom";
 import { lazy, memo, Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, Button, Empty, Skeleton, Space, Tag } from "antd";
+import { Icon } from "./Visuals";
 import { api, ApiError } from "./api";
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 
 export function useData<T>(path: string | null, refresh = 0) {
+  const [attempt, setAttempt] = useState(0);
   const [state, set] = useState<{
     path: string;
     refresh: number;
+    attempt: number;
     data?: T;
     error?: Error;
   }>();
@@ -19,16 +23,21 @@ export function useData<T>(path: string | null, refresh = 0) {
     const controller = new AbortController();
     api<T>(path, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) set({ path, refresh, data });
+        if (!controller.signal.aborted) set({ path, refresh, attempt, data });
       })
       .catch((error) => {
-        if (!controller.signal.aborted) set({ path, refresh, error });
+        if (!controller.signal.aborted) set({ path, refresh, attempt, error });
       });
     return () => controller.abort();
-  }, [path, refresh]);
+  }, [path, refresh, attempt]);
   const current =
-    state?.path === path && state?.refresh === refresh ? state : undefined;
+    state?.path === path &&
+    state?.refresh === refresh &&
+    state?.attempt === attempt
+      ? state
+      : undefined;
   return {
+    retry: () => setAttempt((n) => n + 1),
     data: current?.data,
     error: current?.error,
     loading: !!path && !current,
@@ -104,6 +113,19 @@ export function Metric({
     </div>
   );
 }
+export function formatBytes(value: number, delta = false) {
+  const sign = delta && value > 0 ? "+" : "";
+  if (value !== 0 && Math.abs(value) / 1048576 < 0.005) {
+    return (
+      sign +
+      (Math.abs(value) >= 1024 && value % 1024 === 0
+        ? value / 1024 + " KiB"
+        : value + " bytes")
+    );
+  }
+  return sign + (value / 1048576).toFixed(2) + " MiB";
+}
+
 export const Bytes = memo(function Bytes({
   value,
   delta = false,
@@ -125,7 +147,7 @@ export const Bytes = memo(function Bytes({
         {value} bytes
       </>
     ) : (
-      `${sign}${(value / 1048576).toFixed(2)} MiB`
+      formatBytes(value, delta)
     );
   return (
     <span
@@ -139,20 +161,20 @@ export const Bytes = memo(function Bytes({
       title={value + " bytes"}
     >
       {label}
-      <CopyBytes key={value} value={value} />
+      <CopyText key={value} text={String(value)} label={value + " bytes"} />
     </span>
   );
 });
 
 // 数字密集的表格无需给每个单元格实例化浮层和定位观察器。
-function CopyBytes({ value }: { value: number }) {
+export function CopyText({ text, label }: { text: string; label: string }) {
   const [message, setMessage] = useState("");
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => setMessage(""), 2000);
     return () => clearTimeout(timer);
   }, [message]);
-  const title = message || "复制 " + value + " bytes";
+  const title = message || "复制 " + label;
   return (
     <button
       type="button"
@@ -162,10 +184,10 @@ function CopyBytes({ value }: { value: number }) {
       onClick={async (e) => {
         e.stopPropagation();
         try {
-          await navigator.clipboard.writeText(String(value));
+          await navigator.clipboard.writeText(text);
           setMessage("已复制");
         } catch {
-          setMessage("复制失败，请手动复制 " + value + " bytes");
+          setMessage("复制失败，请手动复制 " + label);
         }
       }}
     >
@@ -219,14 +241,22 @@ export const stateText: Record<string, string> = {
   confirmed: "已确认",
   rejected: "已拒绝",
   PASS: "未超阈值",
-  WARN: "建议检查",
+  WARN: "超阈值",
+  FAIL: "超阈值",
+  NOT_EVALUATED: "阈值未评估",
+  NOT_CONFIGURED: "未配置",
+  production: "生产环境",
+  development: "开发环境",
+  test: "测试环境",
   SKIPPED: "门禁跳过",
   mismatched_range: "Git 范围不匹配",
 };
 const statusTone: Record<string, string> = {
   FAILED: "error",
   failed: "error",
-  WARN: "warning",
+  WARN: "error",
+  FAIL: "error",
+  production: "success",
   PARTIAL: "warning",
   partial: "warning",
   QUEUED: "active",
@@ -241,7 +271,8 @@ const statusTone: Record<string, string> = {
 export function Status({ value }: { value: string }) {
   return (
     <Tag className={`status-tag status-${statusTone[value] || "neutral"}`}>
-      {stateText[value] || value}
+      {value === "PARTIAL" && <Icon name="alert" size={13} />}
+      {stateText[value] || value || "状态未知"}
     </Tag>
   );
 }
@@ -309,3 +340,20 @@ export const Chart = memo(
     a.labels.every((label, i) => label === b.labels[i]) &&
     a.values.every((v, i) => v === b.values[i]),
 );
+
+export function useFilters() {
+  const [params, set] = useSearchParams();
+  const offset = Number(params.get("offset") || 0);
+  const change = (values: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    Object.entries(values).forEach(([k, v]) =>
+      v ? next.set(k, v) : next.delete(k),
+    );
+    set(next);
+  };
+  return {
+    params,
+    change,
+    offset: Number.isInteger(offset) && offset >= 0 ? offset : 0,
+  };
+}
