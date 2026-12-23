@@ -1,13 +1,15 @@
 # 实施状态
 
-更新日期：2026-12-23，Asia/Shanghai。
+更新日期：2026-12-24，Asia/Shanghai。
 
 ## 全站交互性能
 
 - 表格使用 CSS 行高亮，原始字节复制改为轻量按钮，保留精确值和键盘操作。离开构建和比较标签会卸载旧内容。Bundle 搜索及 AI 输入不再逐字刷新整张表格或趋势图。收起的证据组只挂载摘要。图表按需载入，尺寸未变时跳过重绘。
 - `make build` 首个 JS 文件从 1,679.36 kB 降到 1,159.36 kB，图表模块单独加载 521.73 kB。仍有 Vite 大包提示。带指纹的前端资源使用长期缓存，HTML 入口每次重新校验。Impeccable 只提示原有增量图的零刻度线。
 - `BUILDSIZE_BROWSER_DIST=1 make test-postgres-container` 通过 227 项。`BUILDSIZE_BROWSER_DIST=1 make browser-test` 与使用 OpenRouter 合成测试数据的联调各通过 4 个 Playwright 场景。新增复制整数、切换表格、按需展开证据和输入时保留图表的检查。生产构建模式需先运行 `make build`。
-- 对同一测试 API 的 25 行 APK 文件列表，在 1280 × 720 的 Chrome 中运行新旧静态包各三次。页面节点 574 → 464，滚动帧间隔 P95 均为 17 ms。记录在本地 `.buildsize/perf-802ebf0/paired-browser.xml`。另可在 frontend 目录执行 `pnpm exec node tests/performance.mjs`，用合成分页数据、禁用 GPU 的浏览器重复三轮并输出中位数。通过 DIST 指定另一份生产静态包。该压力测试不代表用户设备的真实响应时间。
+- 对同一测试 API 的 25 行 APK 文件列表，在 1280 × 720 的 Chrome 中运行新旧静态包各三次。页面节点 574 → 464，滚动帧间隔 P95 均为 17 ms。记录在本地 `.buildsize/perf-802ebf0/paired-browser.xml`。在本地禁用 GPU 且有并行负载的压力测试中，Unity 表格滚动帧间隔 P95 的中位数为 133 → 117 ms，超过 32 ms 的帧数中位数仍为 24/64，AI 标签切换也出现波动。此组存在并行负载干扰且运行耗时异常，不能外推为线上耗时。
+- 在 1440 × 900 默认 Chrome 配置下使用相同合成数据，按旧新、新旧、旧新顺序测量生产静态包。首次三轮中位数为项目列表 192 → 145 ms、Unity 标签 149 → 117 ms、展开 Bundle 116 → 84 ms、搜索输入 106 → 43 ms、AI 标签 150 → 117 ms、AI 输入 142 → 45 ms。输入各为连续 10 个字符。两版滚动帧间隔 P95 均为 17 ms。记录保存在本地 `.buildsize/perf-802ebf0/normal-before-after.xml`。复测前先保留旧版 dist，再执行 `make build` 和 `BUILDSIZE_PERF_BASE=/旧版/dist绝对路径 BUILDSIZE_BROWSER_DIST=1 make browser-test`。结果在 `.buildsize/browser-results.xml` 中搜索 `PAIRED_TEST`。按该命令复测 5 个场景全部通过。第二组三轮的搜索输入为 95 → 41 ms、AI 输入为 144 → 45 ms，展开 Bundle 两版均为 100 ms，滚动 P95 两版均为 17 ms。
+- Linux 于 2026-12-24 上线 `b69f934`。只重建 Web，保留回滚镜像 `rollback-802ebf0-20261223T155715Z`。线上首个 JS 压缩传输量由 635,878 减至 431,520 bytes。已检查入口、按需图表模块及 CSS 的内容和缓存策略、匿名访问拒绝、就绪状态、Worker 心跳及其它容器身份。
 - NOT_VERIFIED 包括用户设备的实际帧率和生产账号登录后操作。线上仅更新 Web，无数据库迁移。
 
 ## Git 仓库配置、比较与 AI 关联
