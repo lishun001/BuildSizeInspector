@@ -24,6 +24,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     user = commands.add_parser("create-user", help="交互输入密码创建用户")
     user.add_argument("username")
+    commands.add_parser("grant-ai-admin", help="授予全实例 AI 配置权限").add_argument("username")
+    commands.add_parser("revoke-ai-admin", help="撤销全实例 AI 配置权限").add_argument("username")
     project = commands.add_parser("create-project", help="创建项目")
     project.add_argument("key")
     project.add_argument("--name", required=True)
@@ -49,6 +51,12 @@ def main() -> int:
                     raise ValueError("两次密码不一致")
                 created_user = create_user(db, args.username, password)
                 object_id, project_id = str(created_user.id), None
+            elif args.command in {"grant-ai-admin", "revoke-ai-admin"}:
+                account = db.scalar(select(User).where(User.username == args.username))
+                if account is None:
+                    raise ValueError("用户不存在")
+                account.can_manage_ai = args.command == "grant-ai-admin"
+                object_id, project_id = str(account.id), None
             elif args.command == "create-project":
                 key = TypeAdapter(ProjectKey).validate_python(args.key)
                 if not 1 <= len(args.name) <= 200:

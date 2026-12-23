@@ -4,6 +4,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -27,6 +28,7 @@ import {
 import { api, setCsrf } from "./api";
 import { ProjectStorage } from "./ProjectStorage";
 import { AIAnalysis } from "./AIAnalysis";
+import { AISettings } from "./AISettings";
 import {
   Blank,
   Bytes,
@@ -70,7 +72,9 @@ function Brand() {
   );
 }
 
-function Login({ done }: { done: (name: string) => void }) {
+type Session = { username: string; csrf_token: string; can_manage_ai: boolean };
+
+function Login({ done }: { done: (user: Session) => void }) {
   const [error, setError] = useState<Error>();
   const [busy, setBusy] = useState(false);
   return (
@@ -93,12 +97,12 @@ function Login({ done }: { done: (name: string) => void }) {
             setBusy(true);
             setError(undefined);
             try {
-              const user = await api<{ username: string; csrf_token: string }>(
-                "/auth/login",
-                { method: "POST", body: values },
-              );
+              const user = await api<Session>("/auth/login", {
+                method: "POST",
+                body: values,
+              });
               setCsrf(user.csrf_token);
-              done(user.username);
+              done(user);
             } catch (e) {
               setError(e as Error);
             } finally {
@@ -2380,16 +2384,17 @@ function SettingsPage() {
   );
 }
 export default function App() {
-  const [user, setUser] = useState<string | null>();
+  const [user, setUser] = useState<Session | null>();
+  const inSettings = useLocation().pathname.startsWith("/settings/");
   const [error, setError] = useState<Error>();
   const navigate = useNavigate();
   useEffect(() => {
     let active = true;
-    api<{ username: string; csrf_token: string }>("/auth/me")
+    api<Session>("/auth/me")
       .then((u) => {
         if (active) {
           setCsrf(u.csrf_token);
-          setUser(u.username);
+          setUser(u);
         }
       })
       .catch((e) => {
@@ -2412,9 +2417,9 @@ export default function App() {
   if (user === null)
     return (
       <Login
-        done={(name) => {
-          setUser(name);
-          navigate("/projects");
+        done={(account) => {
+          setUser(account);
+          if (!inSettings || !account.can_manage_ai) navigate("/projects");
         }}
       />
     );
@@ -2425,17 +2430,30 @@ export default function App() {
           <Brand />
         </Link>
         <nav aria-label="主导航">
-          <Link className="nav-link" to="/projects">
+          <Link
+            className="nav-link"
+            to="/projects"
+            aria-current={!inSettings ? "page" : undefined}
+          >
             项目与构建
           </Link>
+          {user.can_manage_ai && (
+            <Link
+              className="nav-link"
+              to="/settings/ai"
+              aria-current={inSettings ? "page" : undefined}
+            >
+              系统设置
+            </Link>
+          )}
         </nav>
       </aside>
       <section className="body">
         <header className="app-topbar">
           <span className="app-title">构建体积分析平台</span>
           <Space className="account">
-            <span className="account-name" title={user}>
-              {user}
+            <span className="account-name" title={user.username}>
+              {user.username}
             </span>
             <Button
               onClick={async () => {
@@ -2456,6 +2474,9 @@ export default function App() {
         <main className="content">
           <Routes>
             <Route path="/projects" element={<Projects />} />
+            {user.can_manage_ai && (
+              <Route path="/settings/ai" element={<AISettings />} />
+            )}
             <Route path="/projects/:key" element={<ProjectPage />} />
             <Route path="/projects/:key/settings" element={<SettingsPage />} />
             <Route path="/builds/:id" element={<BuildPage />} />

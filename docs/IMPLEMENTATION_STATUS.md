@@ -2,6 +2,13 @@
 
 更新日期：2026-12-23，Asia/Shanghai。
 
+## 系统设置与 AI 配置
+
+- 「系统设置 → AI 配置」支持修改公网 HTTPS Base URL、密钥、模型和两项开关。测试连接使用表单草稿与固定指令。保存后 API、Worker 按任务读取新版本，旧任务不会改发至新服务。权限由本地管理命令单独授予，见 [ADR-013](adr/ADR-013-ai-settings.md)。
+- `make test-postgres-container` 通过 222 项，包含迁移回退、权限授予和撤销、密钥保密、CSRF、地址限制、拒绝跳转、版本冲突、手动和自动报告以及 Worker 切换配置。`make lint`、`make typecheck`、`make build`、`git diff --cached --check` 和暂存快照的原始协议校验通过。保留已有 Vite 大包提示。
+- `make browser-test` 常规与 `BUILDSIZE_LIVE_AI_TEST=1` OpenRouter 合成数据联调各通过 3 个浏览器场景。检查桌面和 375px 窄屏，修复与原证据样式重名造成的按钮换行。截图为 `.buildsize/ai-settings.png` 和 `.buildsize/ai-settings-mobile.png`。Impeccable 仅提示既有增量图零刻度。
+- NOT_VERIFIED 包括其他模型服务的真实兼容性。上线记录单独补充。
+
 ## AI 分析扩展（Linux 已上线）
 
 - `make test-postgres-container` 通过 216 项，覆盖 PostgreSQL 迁移与回退、比较缓存、模型失败隔离、个人历史、授权、证据校验、无基线、Git 文件变更和未启用模型的浏览器入口。报告位于 `.buildsize/postgres-test-results.xml`。

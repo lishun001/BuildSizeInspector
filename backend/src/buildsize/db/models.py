@@ -55,6 +55,7 @@ class User(Entity):
     __tablename__ = "users"
     username: Mapped[str] = mapped_column(String(128), unique=True)
     password_hash: Mapped[str] = mapped_column(String(512))
+    can_manage_ai: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
 
 class Membership(Entity):
@@ -210,6 +211,18 @@ class Job(Entity):
     )
 
 
+class AISettings(Base):
+    __tablename__ = "ai_settings"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    version: Mapped[int] = mapped_column(BigInteger)
+    enabled: Mapped[bool]
+    automatic: Mapped[bool]
+    base_url: Mapped[str] = mapped_column(String(512))
+    model: Mapped[str] = mapped_column(String(200))
+    key_ciphertext: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (CheckConstraint("id = 1", name="ck_ai_settings_singleton"),)
+
+
 class AIRequest(Base):
     __tablename__ = "ai_requests"
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
@@ -217,6 +230,7 @@ class AIRequest(Base):
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     question: Mapped[str | None] = mapped_column(String(1000))
     model: Mapped[str] = mapped_column(String(200))
+    settings_version: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSON_VALUE)
 
 

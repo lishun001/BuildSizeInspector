@@ -547,6 +547,7 @@ test("登录、浏览器授权上传、异步分析、比较、证据、复核�
 });
 test("viewer 只读、跨项目隐藏及无基线/错误空态", async ({ page }) => {
   await login(page, "viewer");
+  await expect(page.getByRole("link", { name: "系统设置" })).toHaveCount(0);
   await page.goto("/projects/demo-game/settings");
   await expect(page.getByText("合计 · 6 个文件")).toBeVisible();
   await expect(page.getByRole("button", { name: "预览清理" })).toHaveCount(0);
@@ -585,4 +586,63 @@ test("viewer 只读、跨项目隐藏及无基线/错误空态", async ({ page }
   await expect(
     page.getByRole("button", { name: "确认发现", exact: true }),
   ).toBeDisabled();
+});
+
+test("系统配置受独立授权保护，密钥不回填，修改可跨刷新生效", async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole("link", { name: "系统设置" }).click();
+  await expect(page.getByText("AI 配置", { exact: true })).toBeVisible();
+  const key = page.getByLabel("API Key", { exact: true });
+  const url = page.getByLabel("Base URL", { exact: true });
+  const model = page.getByLabel("模型名称", { exact: true });
+  const enabled = page.getByRole("switch", { name: "启用 AI" });
+  const auto = page.getByRole("switch", { name: "自动分析" });
+  const save = page.getByRole("button", { name: "保存配置" });
+  const check = page.getByRole("button", { name: "测试连接" });
+  await expect(key).toHaveValue("");
+  await expect(save).toBeDisabled();
+  if (process.env.BUILDSIZE_LIVE_AI_TEST === "1") {
+    await check.click();
+    await expect(page.getByText(/连接成功/)).toBeVisible({ timeout: 70000 });
+  } else {
+    await expect(auto).toBeDisabled();
+    await enabled.click();
+    await auto.click();
+    await model.fill("example/test-model");
+    await key.fill("synthetic-browser-fixture");
+    await save.click();
+    await expect(page.getByText(/配置已保存/)).toBeVisible();
+    await expect(key).toHaveValue("");
+    await page.reload();
+    await expect(key).toHaveValue("");
+    await expect(model).toHaveValue("example/test-model");
+    await expect(enabled).toBeChecked();
+    await expect(auto).not.toBeChecked();
+  }
+  await expect(page.getByText(/已配置。留空/)).toBeVisible();
+  const controls = await Promise.all([check.boundingBox(), save.boundingBox()]);
+  expect(controls[0]?.y).toEqual(controls[1]?.y);
+  expect((await url.boundingBox())!.width).toBeGreaterThan(600);
+  await page.screenshot({
+    path: "../.buildsize/ai-settings.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 375, height: 1100 });
+  await expect(page.getByRole("link", { name: "系统设置" })).toBeVisible();
+  await page.screenshot({
+    path: "../.buildsize/ai-settings-mobile.png",
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  await key.fill("unsaved");
+  await url.fill("https://new.example.org/v1");
+  await expect(key).toHaveValue("");
+  await check.click();
+  await expect(page.getByText(/更换 Base URL 后/)).toBeVisible();
+  await page.reload();
+  await expect(url).toHaveValue("https://openrouter.ai/api/v1");
 });

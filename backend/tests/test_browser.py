@@ -14,12 +14,15 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 import pytest
+from sqlalchemy import update
+from sqlalchemy.orm import Session
 from test_async_pipeline import publisher, require_services, worker
 from test_ci_pipeline import live_api
 from test_pipeline import Harness, result, run, submission, submit
 from test_pipeline import pipeline as pipeline
 from test_retention import age
 
+from buildsize.db.models import User
 from buildsize.jobs.dispatcher import dispatch_once
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +76,8 @@ def bundle_report(bundle_path: str, content: bytes, sizes: dict[str, int]) -> di
 def test_real_browser_flows(pipeline: Harness, monkeypatch):
     require_services()
     h = pipeline
+    with Session(h.engine) as db, db.begin():
+        db.execute(update(User).where(User.username == "admin").values(can_manage_ai=True))
     if os.getenv("BUILDSIZE_LIVE_AI_TEST") != "1":
         monkeypatch.delenv("BUILDSIZE_AI_MODEL", raising=False)
         monkeypatch.delenv("BUILDSIZE_AI_API_KEY", raising=False)

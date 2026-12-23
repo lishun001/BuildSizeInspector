@@ -1,19 +1,18 @@
-"""OpenRouter 结构化接口。只有受限查询和引用编号能影响报告，模型不执行操作。"""
+"""兼容 Chat Completions 的结构化接口。只有受限查询和引用编号能影响报告，模型不执行操作。"""
 
 import json
 import re
 from http.client import HTTPException
 from typing import Any, Literal
-from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from buildsize.config import Config
 from buildsize.domain.errors import BuildSizeError
 from buildsize.domain.validation import parse_json
+from buildsize.storage.public_https import PinnedHTTPSConnection, resolve_public_address
 
-ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 MAX_INPUT_BYTES = 48000
 MAX_RESPONSE_BYTES = 256 * 1024
 
@@ -52,9 +51,11 @@ class Response(BaseModel):
     items: list[Insight] = Field(min_length=1, max_length=14)
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
-        return None
+def public_address(host: str) -> str:
+    try:
+        return resolve_public_address(host)
+    except (OSError, ValueError, UnicodeError):
+        raise BuildSizeError("AI_ADDRESS", "模型域名必须能解析为允许访问的公网地址") from None
 
 
 def complete(config: Config, instruction: str, context: dict[str, Any]) -> dict[str, Any]:
@@ -73,34 +74,46 @@ def complete(config: Config, instruction: str, context: dict[str, Any]) -> dict[
             "response_format": {"type": "json_object"},
             "temperature": 0.1,
             "max_tokens": 3000,
-            "reasoning": {"enabled": False},
+            **(
+                {"reasoning": {"enabled": False}}
+                if urlsplit(config.ai_base_url).hostname == "openrouter.ai"
+                else {}
+            ),
         },
         ensure_ascii=False,
     ).encode()
     if len(body) > MAX_INPUT_BYTES:
         raise BuildSizeError("AI_INPUT_LIMIT", "证据超过模型输入限制")
-    req = Request(
-        ENDPOINT,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + config.ai_api_key,
-        },
-    )
+    target = urlsplit(config.ai_base_url)
+    assert target.hostname and target.scheme == "https"
+    conn = PinnedHTTPSConnection(target.hostname, public_address(target.hostname), 60)
     try:
-        with build_opener(NoRedirect).open(req, timeout=60) as res:
+        conn.request(
+            "POST",
+            target.path + "/chat/completions",
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + config.ai_api_key,
+            },
+        )
+        with conn.getresponse() as res:
+            if res.status in {401, 402, 403}:
+                raise BuildSizeError("AI_ACCESS", "模型凭据、权限或额度不可用")
+            if res.status != 200:
+                raise BuildSizeError(
+                    "AI_SERVICE", f"模型服务返回 HTTP {res.status}，请核对地址和模型名"
+                )
             payload = res.read(MAX_RESPONSE_BYTES + 1)
+    except (OSError, HTTPException, UnicodeError):
+        raise BuildSizeError("AI_SERVICE", "无法连接模型服务，请检查域名、证书和网络") from None
+    finally:
+        conn.close()
+    try:
         if len(payload) > MAX_RESPONSE_BYTES:
             raise ValueError
         message = parse_json(payload)["choices"][0]["message"]["content"]
         return parse_json(message.strip().encode())
-    except HTTPError as exc:
-        exc.close()
-        if exc.code in {401, 402, 403}:
-            raise BuildSizeError("AI_ACCESS", "模型凭据或额度不可用") from None
-        raise BuildSizeError("AI_SERVICE", "模型服务暂时不可用") from None
-    except (OSError, HTTPException, UnicodeError):
-        raise BuildSizeError("AI_SERVICE", "模型服务暂时不可用") from None
     except (BuildSizeError, KeyError, TypeError, IndexError, ValueError, AttributeError):
         raise BuildSizeError("AI_RESPONSE", "模型响应格式无效") from None
 

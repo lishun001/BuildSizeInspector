@@ -155,6 +155,8 @@ pre {
   margin-inline: 8px;
 }
 .sidebar nav {
+  display: grid;
+  gap: 6px;
   border-top: 1px solid #31515b;
   margin-top: 23px;
   padding-top: 14px;
@@ -162,11 +164,14 @@ pre {
 .nav-link {
   display: block;
   padding: 9px 12px;
-  border: 1px solid #3e626b;
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--rail-active);
   color: var(--rail-text);
   font-weight: 600;
+}
+.nav-link[aria-current] {
+  background: var(--rail-active);
+  border-color: #3e626b;
 }
 .nav-link:hover {
   background: #2d535c;
@@ -178,6 +183,41 @@ pre {
 }
 .body {
   min-width: 0;
+}
+.ai-config-page {
+  max-width: 800px;
+}
+.ai-config-page .ant-form-item-extra {
+  color: var(--muted);
+}
+.ai-setting-toggle {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.ai-setting-toggle + .ai-setting-toggle {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.ai-setting-toggle label {
+  font-weight: 600;
+}
+.ai-setting-toggle p {
+  margin: 3px 0 0;
+  color: var(--muted);
+}
+.ai-settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+.ai-settings-actions .muted {
+  margin-right: auto;
 }
 .app-topbar {
   min-height: 62px;
@@ -865,12 +905,16 @@ summary:hover {
     margin: 0;
   }
   .sidebar nav {
+    display: flex;
     border: 0;
     margin: 0;
     padding: 0;
   }
   .nav-link {
-    padding-block: 7px;
+    padding: 7px 8px;
+  }
+  .ai-settings-actions .muted {
+    width: 100%;
   }
   .app-topbar {
     min-height: 52px;

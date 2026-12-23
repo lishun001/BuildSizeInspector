@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from buildsize.config import Config
 from buildsize.db.models import AIRequest, Comparison, Job, Outbox
 from buildsize.domain.errors import BuildSizeError
-from buildsize.services import ai_model
+from buildsize.services import ai_model, ai_settings
 from buildsize.services.ai_evidence import evidence, model_facts
 from buildsize.services.common import aware, fingerprint
 
@@ -24,7 +24,7 @@ def _key(comparison_id: uuid.UUID, user_id: uuid.UUID | None, key: str) -> str:
 def enqueue(
     db: Session,
     comparison: Comparison,
-    model: str,
+    config: Config,
     key: str,
     question: str | None = None,
     user_id: uuid.UUID | None = None,
@@ -72,7 +72,8 @@ def enqueue(
             comparison_id=comparison.id,
             user_id=user_id,
             question=question,
-            model=model,
+            model=config.ai_model,
+            settings_version=config.ai_settings_version,
         )
     )
     db.add(Outbox(job_id=job.id, payload={"job_id": str(job.id)}))
@@ -115,8 +116,14 @@ def history(db: Session, comparison: Comparison, user_id: uuid.UUID) -> dict[str
 
 def generate(engine: Engine, config: Config, job_id: uuid.UUID) -> dict[str, Any]:
     with Session(engine) as db:
+        config = ai_settings.current(db, config)
         task = db.get(AIRequest, job_id)
-        if not task or task.model != config.ai_model or not config.ai_enabled:
+        if (
+            not task
+            or task.model != config.ai_model
+            or not config.ai_enabled
+            or task.settings_version != config.ai_settings_version
+        ):
             raise BuildSizeError("AI_DISABLED", "模型未配置或配置已变化")
         question = task.question
         job = db.get(Job, job_id)
@@ -148,12 +155,17 @@ def generate(engine: Engine, config: Config, job_id: uuid.UUID) -> dict[str, Any
         comparison_id = task.comparison_id
     selection = ai_model.plan(config, question, history_turns) if question else ai_model.Selection()
     with Session(engine) as db:
+        if (
+            question
+            and ai_settings.current(db, config).ai_settings_version != task.settings_version
+        ):
+            raise BuildSizeError("AI_DISABLED", "模型配置已变化，请重新提问")
         comparison = db.get(Comparison, comparison_id)
         if comparison is None:
             raise BuildSizeError("ANALYSIS_NOT_AVAILABLE", "比较不可用")
         facts = evidence(db, comparison, selection)
         supplied = model_facts(facts)
-        signature = fingerprint([PROMPT_VERSION, config.ai_model, supplied])
+        signature = fingerprint([PROMPT_VERSION, config.ai_base_url, config.ai_model, supplied])
         cached = None
         if automatic:
             # 手动重建同一对比也会产生新 ID。只复用输入完全一致的分析文本，证据链接重新绑定。

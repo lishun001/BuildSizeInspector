@@ -12,7 +12,7 @@ from buildsize.auth.service import project_access
 from buildsize.db.models import Comparison, Project
 from buildsize.domain.contracts import Contract
 from buildsize.domain.errors import BuildSizeError
-from buildsize.services import ai
+from buildsize.services import ai, ai_settings
 from buildsize.services.ai_evidence import evidence
 from buildsize.services.ai_model import Selection
 from buildsize.services.builds import audit
@@ -37,7 +37,7 @@ def access(db: DB, actor: Auth, comparison_id: uuid.UUID) -> Comparison:
 def report(comparison_id: uuid.UUID, actor: Auth, db: DB, request: Request) -> dict[str, Any]:
     comparison = access(db, actor, comparison_id)
     assert actor.user_id
-    config = request.app.state.config
+    config = ai_settings.current(db, request.app.state.config)
     return {
         "enabled": config.ai_enabled,
         "model": config.ai_model or None,
@@ -62,7 +62,7 @@ def submit(
 ) -> dict[str, Any]:
     comparison = access(db, actor, comparison_id)
     mutation(request, actor)
-    config = request.app.state.config
+    config = ai_settings.current(db, request.app.state.config)
     question = body.question.strip() if body.question is not None else None
     if question == "":
         raise BuildSizeError("INVALID_REQUEST", "问题不能为空")
@@ -76,7 +76,7 @@ def submit(
     job = ai.enqueue(
         db,
         comparison,
-        config.ai_model,
+        config,
         idempotency(idempotency_key),
         question,
         actor.user_id if question else None,

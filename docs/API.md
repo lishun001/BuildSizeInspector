@@ -98,6 +98,16 @@ publish_state 支持 publishing/published/failed/not_published。published 必�
 
 自动比较在同一项目锁和 fencing 发布事务中冻结基线/规则并写 findings；手动比较在创建时冻结规则。已发布报告不随配置改变；需要新的规则结果应新建比较或重分析。quality_gate 为 PASS/WARN/SKIPPED，absolute_budget_gate 独立，APK 总量类规则 metric=none（因为总量含容器开销）。两类门禁都不使 CI 失败。
 
+## 系统 AI 配置
+
+登录和 `GET /auth/me` 返回 `can_manage_ai`。以下接口仅允许单独授权的 Web 用户。项目角色和 CI 令牌均不赋予系统配置权限。未登录返回 401，无权返回 404。
+
+- `GET /settings/ai` 返回 `version`、`base_url`、`model`、`enabled`、`automatic`、`key_configured` 和 ETag。密钥永不回传。
+- `PUT /settings/ai` 提交 `base_url`、`model`、`enabled`、`automatic` 和可选的 `api_key`。空密钥沿用当前值，更换地址必须重新输入。返回更新后的脱敏配置并记录操作审计。
+- `POST /settings/ai/test` 同一请求体。用草稿向模型发送固定 JSON 测试请求，成功返回 `{"ok":true}`，不修改配置。无效地址、访问失败、响应不匹配等返回 422。
+
+保存和测试均要求同源 Origin、CSRF 以及最新的 `If-Match: "版本号"`。版本冲突返回 409，需刷新后再编辑。
+
 ## AI 报告和问答
 
 仅限 Web 会话，先校验比较两端的项目权限。写操作带同源 Origin、CSRF 和 UUID 格式的 Idempotency-Key。

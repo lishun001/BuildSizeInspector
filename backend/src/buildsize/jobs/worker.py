@@ -46,7 +46,7 @@ from buildsize.jobs.unity_layers import (
     persist_layers,
     read_layers,
 )
-from buildsize.services import ai
+from buildsize.services import ai, ai_settings
 from buildsize.services.builds import (
     PARSER_SET,
     artifact_rows,
@@ -306,13 +306,15 @@ def _changes(
     )
 
 
-def enqueue_report(db: Session, comparison: Comparison, model: str) -> None:
-    if not model:
+def enqueue_report(db: Session, comparison: Comparison, config: Config | None) -> None:
+    if config is None:
         return
     db.flush()
     try:
         with db.begin_nested():
-            ai.enqueue(db, comparison, model, "automatic")
+            cfg = ai_settings.current(db, config)
+            if cfg.ai_enabled and cfg.ai_automatic:
+                ai.enqueue(db, comparison, cfg, "automatic")
     except Exception:
         # 旁路报告排队失败时仍发布精确比较，可从页面手动补生成。
         LOGGER.warning(
@@ -332,7 +334,7 @@ def publish_analysis(
     snapshot: ApkSnapshot,
     layers: Layers | None = None,
     git_report: GitChanges | None = None,
-    ai_model: str = "",
+    config: Config | None = None,
 ) -> bool:
     check_deadline(lease)
     with Session(engine) as db, db.begin():
@@ -463,7 +465,7 @@ def publish_analysis(
             unity_summary,
         )
         build.current_analysis_id, build.analysis_state, job.state = revision.id, state, "SUCCEEDED"
-        enqueue_report(db, comparison, ai_model)
+        enqueue_report(db, comparison, config)
         job.error_code = None
         db.flush()
         import sys
@@ -598,12 +600,10 @@ def run_analysis(engine: Engine, config: Config, storage: BlobStorage, lease: Le
         git_report = read_git(db, storage, build)
     check_deadline(lease)
     log_stage(lease, "unity_report", "completed", started)
-    return publish_analysis(
-        engine, lease, snapshot, layers, git_report, config.ai_model if config.ai_enabled else ""
-    )
+    return publish_analysis(engine, lease, snapshot, layers, git_report, config)
 
 
-def run_comparison(engine: Engine, lease: Lease, ai_model: str = "") -> bool:
+def run_comparison(engine: Engine, lease: Lease, config: Config | None = None) -> bool:
     check_deadline(lease)
     with Session(engine) as db, db.begin():
         job = valid_lease(db, lease)
@@ -643,7 +643,7 @@ def run_comparison(engine: Engine, lease: Lease, ai_model: str = "") -> bool:
             (target.summary or {}).get("coverage", {}),
             (target.summary or {}).get("unity", {}),
         )
-        enqueue_report(db, comparison, ai_model)
+        enqueue_report(db, comparison, config)
         job.state, job.error_code = "SUCCEEDED", None
         db.flush()
         check_deadline(lease)
@@ -678,7 +678,7 @@ def execute_job(
         if lease.kind == "ai":
             published = run_ai(engine, config, lease)
         elif lease.kind == "comparison":
-            published = run_comparison(engine, lease, config.ai_model if config.ai_enabled else "")
+            published = run_comparison(engine, lease, config)
         else:
             published = run_analysis(
                 engine, config, storage or LocalBlobStorage(config.blob_root), lease

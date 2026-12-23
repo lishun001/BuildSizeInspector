@@ -117,7 +117,7 @@ Shell 上报、下载主机配置和 Jenkins 合并示例见 [CI 接入说明](i
 
 版本对比页的「AI 分析」展示 APK 增长、缩减与净变化，移出项、同组历史和可展开的证据。配置 OpenRouter 后，新比较会自动生成报告，管理员也可给历史比较补生成或重新分析。项目成员可追问新增大文件、压缩优化效果、提交范围或共享依赖。
 
-本地先执行 `make migrate`。在私有 `.env` 中为 API 和 Worker 配置 `BUILDSIZE_AI_MODEL` 与 `BUILDSIZE_AI_API_KEY`，模型须支持 JSON 对象响应。分别启动 `make dev`、`make worker`、`make scheduler` 和 `make web`。留空时只提供本地实测证据。启用范围、费用与数据边界见[运维说明](deploy/README.md#ai-报告与问答)。
+本地先执行 `make migrate`。分别启动 `make dev`、`make worker`、`make scheduler` 和 `make web`。由运维通过 `buildsize-admin grant-ai-admin 用户名` 单独授权后，登录「系统设置 → AI 配置」修改地址、模型、密钥及开关，测试连接并保存。未在页面保存时沿用部署环境的 OpenRouter 配置，未启用仍可查看本地证据。启用范围、费用与数据边界见[运维说明](deploy/README.md#ai-报告与问答)。
 
 ## 基于规格继续开发
 

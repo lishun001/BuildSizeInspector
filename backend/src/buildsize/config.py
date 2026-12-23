@@ -28,6 +28,9 @@ class Config:
     metrics_retention_days: int = 365
     ai_model: str = ""
     ai_api_key: str = field(default="", repr=False)
+    ai_base_url: str = "https://openrouter.ai/api/v1"
+    ai_automatic: bool = True
+    ai_settings_version: int = 0
 
     @property
     def ai_enabled(self) -> bool:
