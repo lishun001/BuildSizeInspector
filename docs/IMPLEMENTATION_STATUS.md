@@ -9,6 +9,7 @@
 - `BUILDSIZE_PERF_BASE="$PWD/.buildsize/perf-802ebf0/optimized" BUILDSIZE_BROWSER_DIST=1 make test-postgres-container` 通过 227 项，包含 4 个真实浏览器业务场景与 1 个交替对照场景。复测时将该路径替换为上版生产静态包所在目录。
 - 使用真实测试服务与生产前端检查 320、390、768、960、1024、1200、1440、2557 px 宽度。页面和表格检查记录在本地 `.buildsize/ui-reference/after.xml`，主要截图在 `.buildsize/comparison-wide.png` 和 `.buildsize/comparison-growth-mobile.png`。Impeccable 检测未报告问题。
 - `make lint`、`make typecheck`、`make build`、`git diff --cached --check` 和暂存快照协议校验通过。Vite 仍有既有分包体积提示。对照上一版生产静态包，交替三轮的滚动帧间隔 P95 中位数均为 17 ms；项目列表 142 → 131 ms，Unity 切换 116 → 120 ms，展开 100 → 101 ms。合成数据只用于性能对照。
+- Linux 已部署 `122e222`。仅替换 Web 容器，保留 `rollback-57b456f-20261223T163002Z` 镜像。主要页面 HTTPS 入口、静态资源摘要、缓存策略、就绪检查、未登录访问限制和 Worker 心跳均通过。登录后交互使用隔离环境验证。生产账号操作和实体手机触控为 NOT_VERIFIED。
 
 ## 全站交互性能
 
