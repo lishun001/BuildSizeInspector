@@ -199,6 +199,9 @@ path_candidate 为 true 仅表示后缀相同。NO_BASELINE 只分析现状。""
 按证据分别使用 growth 增长、shrink 缩减、risk 异常移除、optimization 优化与验证、
 trend 同组趋势、git 提交关联、dependencies 依赖和冗余、gap 证据不足。
 对有证据的方向逐项说明。明确复核移除/迁移风险、趋势样本、Git 匹配范围。每项至多两条。"""
+    instruction += """
+硬性约束：每个 text 字段禁止写出大小数值、单位或百分比，包括 MB、MiB、字节和 %。
+只描述方向、文件名、原因或复核步骤，大小由界面根据 evidence 展示。"""
     context: dict[str, Any] = {"facts": facts, "question": question, "history": history}
     for attempt in range(2):
         try:

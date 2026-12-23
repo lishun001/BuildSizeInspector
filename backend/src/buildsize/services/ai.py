@@ -14,7 +14,7 @@ from buildsize.services import ai_model
 from buildsize.services.ai_evidence import evidence, model_facts
 from buildsize.services.common import aware, fingerprint
 
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 
 
 def _key(comparison_id: uuid.UUID, user_id: uuid.UUID | None, key: str) -> str:

@@ -247,3 +247,18 @@ def test_invalid_summary_does_not_discard_verified_findings(monkeypatch):
     assert omitted == 2 and len(items) == 2
     assert items[0]["confidence"] == "observed" and "123 字节" in items[0]["text"]
     assert items[1]["evidence"] == [2]
+
+
+def test_retry_unit_mismatch_keeps_size_display_in_evidence(monkeypatch):
+    prompts = []
+
+    def respond(cfg, instruction, context):
+        prompts.append(instruction)
+        text = "APK 增长 1 MB，增幅 10%" if len(prompts) == 1 else "APK 整体增大"
+        return {"items": [{"section": "summary", "text": text, "evidence": [1]}]}
+
+    monkeypatch.setattr(ai_model, "complete", respond)
+    facts = [{"kind": "summary", "id": 1, "delta_bytes": 1048576}]
+    items, omitted = ai_model.interpret(None, facts, None, [])
+    assert len(prompts) == 2 and all("禁止写出大小数值、单位或百分比" in p for p in prompts)
+    assert omitted == 0 and items[0]["text"] == "APK 整体增大"
